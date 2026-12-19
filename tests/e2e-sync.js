@@ -39,6 +39,7 @@ function check(name, ok) { if (ok) { passed++; console.log('  ok   ' + name); } 
   }
   async function signIn(page, mode) {
     await page.evaluate(() => { const b = document.querySelector('.tabs button[data-tab=settings]'); b.click(); });
+    await page.evaluate(() => { document.querySelector('#acc-in').closest('.panel').querySelector('details').open = true; });
     await page.fill('#acc-server', api);
     await page.fill('#acc-email', 'ui@example.com');
     await page.fill('#acc-pass', 'secret-pass-1');
@@ -49,6 +50,7 @@ function check(name, ok) { if (ok) { passed++; console.log('  ok   ' + name); } 
     const A = await open(), B = await open();
     await A.evaluate(() => { document.querySelector('.tabs button[data-tab=settings]').click(); });
     check('account panel starts signed out', await A.isVisible('#acc-out') && await A.isHidden('#acc-in'));
+    await A.evaluate(() => { document.querySelector('details.adv').open = true; });
     await A.fill('#acc-server', 'http://127.0.0.1:1'); await A.fill('#acc-email', 'a@b.co'); await A.fill('#acc-pass', 'secret-pass-1');
     await A.click('#acc-login');
     await A.waitForFunction(() => /reach/i.test(document.getElementById('toast').textContent), null, { timeout: 10000 });

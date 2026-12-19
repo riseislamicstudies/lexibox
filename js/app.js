@@ -882,6 +882,8 @@
     renderAccount();
   }
 
+  function serverAddr() { return $('acc-server').value.trim() || window.LEXIBOX_SERVER || ''; }
+
   function deviceName() {
     var ua = navigator.userAgent || '';
     return /Android/i.test(ua) ? 'Android' : /Windows/i.test(ua) ? 'Windows' : /iPhone|iPad/i.test(ua) ? 'iOS' : 'Browser';
@@ -904,10 +906,10 @@
     window.addEventListener('online', kick);
     kick();
     $('acc-login').addEventListener('click', function () {
-      accountAction(function () { return sync.login($('acc-server').value, $('acc-email').value, $('acc-pass').value, deviceName()); }, 'Signing in…', 'Signed in and synced.');
+      accountAction(function () { return sync.login(serverAddr(), $('acc-email').value, $('acc-pass').value, deviceName()); }, 'Signing in…', 'Signed in and synced.');
     });
     $('acc-register').addEventListener('click', function () {
-      accountAction(function () { return sync.register($('acc-server').value, $('acc-email').value, $('acc-pass').value, deviceName()); }, 'Creating the account…', 'Account created. Your cards are uploaded.');
+      accountAction(function () { return sync.register(serverAddr(), $('acc-email').value, $('acc-pass').value, deviceName()); }, 'Creating the account…', 'Account created. Your cards are uploaded.');
     });
     $('acc-sync').addEventListener('click', function () { accountAction(function () { return sync.syncNow(); }, 'Syncing…', 'Synced.'); });
     $('acc-logout').addEventListener('click', function () {

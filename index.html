@@ -153,16 +153,18 @@
         <h2>Account and sync</h2>
         <p class="hint">Optional. Sign in on each device to keep your notebook and review progress the same everywhere. The app keeps working offline and syncs when it can. Your settings and dictionary are not synced.</p>
         <div id="acc-out">
-          <label class="field">Server address
-            <input id="acc-server" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://example.com/lexibox-api">
-            <small>The address of your LexiBox server (see server/README.md).</small>
-          </label>
           <label class="field">Email
             <input id="acc-email" type="email" autocomplete="username" autocapitalize="off">
           </label>
           <label class="field">Password (at least 8 characters)
             <input id="acc-pass" type="password" autocomplete="current-password">
           </label>
+          <details class="adv"><summary>Advanced: use another server</summary>
+            <label class="field">Server address
+              <input id="acc-server" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="">
+              <small>Leave empty to use the default LexiBox server.</small>
+            </label>
+          </details>
           <div class="btn-row">
             <button id="acc-login" class="primary" type="button">Sign in</button>
             <button id="acc-register" type="button">Create account</button>
@@ -344,6 +346,7 @@
   <script src="js/zip.js"></script>
   <script src="js/docs.js"></script>
   <script src="js/fsrs.js"></script>
+  <script src="js/config.js"></script>
   <script src="js/sync.js"></script>
   <script src="js/leitner.js"></script>
   <script src="js/mdict.js"></script>
