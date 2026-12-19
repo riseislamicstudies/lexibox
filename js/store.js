@@ -11,11 +11,20 @@
 
   var backendPromise = null;
   var volatile = false;
+  var engine = 'none';
 
   function backend() {
     if (backendPromise) return backendPromise;
-    var opening = root.IndexedDbBackend ? root.IndexedDbBackend.open() : Promise.reject(new Error('No storage backend'));
-    backendPromise = opening.catch(function () { volatile = true; return createMemoryBackend(); });
+    var idbOpen = function () { return root.IndexedDbBackend ? root.IndexedDbBackend.open() : Promise.reject(new Error('No storage backend')); };
+    var T = root.__TAURI__, opening;
+    if (T && T.core && T.core.invoke && root.SqliteBackend) {
+      // Installed app: notebook and settings live in a SQLite file; big files stay in IndexedDB.
+      opening = idbOpen().then(function (idb) {
+        return root.SqliteBackend.open(T.core.invoke, idb).then(function (b) { engine = 'sqlite'; return b; });
+      }).catch(function () { return idbOpen(); });
+    } else opening = idbOpen();
+    backendPromise = opening.then(function (b) { if (engine === 'none') engine = 'indexeddb'; return b; })
+      .catch(function () { volatile = true; engine = 'memory'; return createMemoryBackend(); });
     return backendPromise;
   }
 
@@ -25,8 +34,8 @@
 
   var Store = {
     // Replace the storage backend. Call before init().
-    use: function (b) { backendPromise = Promise.resolve(b); volatile = false; },
-    init: function () { return backend().then(function () { return { volatile: volatile }; }); },
+    use: function (b) { backendPromise = Promise.resolve(b); volatile = false; engine = 'custom'; },
+    init: function () { return backend().then(function () { return { volatile: volatile, engine: engine }; }); },
 
     getEntries: function () { return call('getAll', 'entries').then(function (r) { return r || []; }); },
     putEntry: function (e) { return call('put', 'entries', e); },

@@ -1,5 +1,7 @@
 package app.lexibox.desktop
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.webkit.JavascriptInterface
@@ -19,6 +21,18 @@ class MainActivity : TauriActivity() {
       val t = pendingText ?: ""
       pendingText = null
       return t
+    }
+
+    // Text on the clipboard, or "". Android does not tell us the sentence around a selected word, so the app
+    // uses a copied sentence as context when it contains the selected word. Only read right after a lookup.
+    @JavascriptInterface
+    fun clipboardText(): String {
+      return try {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString() ?: ""
+      } catch (e: Exception) {
+        ""
+      }
     }
   }
 

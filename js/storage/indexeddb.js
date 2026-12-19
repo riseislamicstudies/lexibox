@@ -38,7 +38,15 @@
       put: function (name, value, key) { return run(name, 'readwrite', function (s) { return key === undefined ? s.put(value) : s.put(value, key); }); },
       putMany: function (name, values) { return run(name, 'readwrite', function (s) { values.forEach(function (v) { s.put(v); }); }); },
       delete: function (name, k) { return run(name, 'readwrite', function (s) { return s.delete(k); }); },
-      clear: function (name) { return run(name, 'readwrite', function (s) { return s.clear(); }); }
+      clear: function (name) { return run(name, 'readwrite', function (s) { return s.clear(); }); },
+      dump: function (name) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(name, 'readonly'), s = tx.objectStore(name);
+          var keys = s.getAllKeys(), vals = s.getAll();
+          tx.oncomplete = function () { resolve(keys.result.map(function (k, i) { return [k, vals.result[i]]; })); };
+          tx.onerror = tx.onabort = function () { reject(tx.error || new Error('Storage read failed')); };
+        });
+      }
     };
   }
 

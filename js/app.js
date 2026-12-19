@@ -1230,7 +1230,20 @@
     return false;
   }
   function pushBackEntry() { try { history.pushState({ lexibox: 'top' }, ''); } catch (e) { /* ignore */ } }
+  function backPressed() {
+    if (closeTopLayer()) return;
+    if (backArmed) { window.__TAURI__.core.invoke('exit_app'); return; }
+    backArmed = true;
+    toast('Press back again to exit', 2000);
+    setTimeout(function () { backArmed = false; }, 2200);
+  }
   function initBack() {
+    var T = window.__TAURI__;
+    if (T && T.core && T.app && T.app.onBackButtonPress) {
+      // Installed app on Android: take over the back button (history entries are not reliable in its WebView).
+      T.app.onBackButtonPress(backPressed).catch(function () { /* the browser way below is not used then */ });
+      return;
+    }
     try { history.replaceState({ lexibox: 'base' }, ''); } catch (e) { return; }
     pushBackEntry();
     window.addEventListener('popstate', function () {
@@ -1252,7 +1265,26 @@
     Array.prototype.forEach.call(document.querySelectorAll('dialog[open]'), function (d) { if (d.id !== 'progress-dialog') d.close(); });
     Reader.closeDrawer();
     showTab('lookup');
-    handleShared(t, '');
+    var flat = t.replace(/\s+/g, ' ').replace(/^["“”'‘’]+|["“”'‘’]+$/g, '').trim();
+    if (flat.split(' ').length <= 3) {
+      var ctx = '';
+      try { ctx = sentenceWith(N.clipboardText ? N.clipboardText() : '', flat); } catch (e) { /* no context */ }
+      $('q').value = flat;
+      lookupWord(flat, ctx);
+    } else handleShared(t, '');
+  }
+
+  // The sentence of `text` that contains `word` (whole word, any case), or ''.
+  function sentenceWith(text, word) {
+    text = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!text || text.length > 3000 || !word) return '';
+    var re = new RegExp('(^|[^\\p{L}\\p{N}])' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^\\p{L}\\p{N}])', 'iu');
+    var parts = text.match(/[^.!?…]+[.!?…]*["”’')\]]*/g) || [text];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i].trim();
+      if (p && re.test(p)) return p.length > 400 ? '' : p;
+    }
+    return '';
   }
   window.__lexiboxNativeText = nativeText;
 

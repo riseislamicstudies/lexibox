@@ -38,3 +38,8 @@ other apps (select a word anywhere, tap the three dots or "More", choose LexiBox
 
 ## Saving files in the app
 Backup and Anki export open the system "Save as" screen (pick Downloads or any folder).
+
+## Where the data lives in the installed app
+The notebook and settings are in a SQLite file (`lexibox.db`, in the app's private data folder). The first time the
+new version starts, cards and settings are copied there from the old storage; the old copy is not deleted.
+Dictionary files and the open book stay in the web storage (they are large).
