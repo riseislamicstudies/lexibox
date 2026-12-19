@@ -1,6 +1,6 @@
 name: Build apps
 # Runs by hand, or on every push to the phase-2-tauri branch: GitHub -> Actions -> "Build apps" -> Run workflow.
-# Results appear at the bottom of the run page, under "Artifacts".
+# After both builds succeed, the files are published on the repository's Releases page (tag "latest").
 on:
   workflow_dispatch:
   push:
@@ -45,3 +45,29 @@ jobs:
         with:
           name: lexibox-android-debug
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+
+  release:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Publish the files on the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir files
+          msi=$(find out -name '*.msi' | head -1)
+          exe=$(find out -name '*.exe' | head -1)
+          apk=$(find out -name '*.apk' | head -1)
+          cp "$msi" files/LexiBox-windows.msi
+          cp "$exe" files/LexiBox-windows-setup.exe
+          cp "$apk" files/LexiBox-android-debug.apk
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest files/* --prerelease --target "$GITHUB_SHA" \
+            --title "Latest build" \
+            --notes "Built from commit ${GITHUB_SHA::7}. Android file is a test (debug) build."
