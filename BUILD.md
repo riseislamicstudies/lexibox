@@ -1,0 +1,33 @@
+# Building the Windows and Android apps (LexiBox)
+
+The apps are the same web app wrapped by Tauri 2. Nothing in `js/` changes between web, Windows and Android.
+
+## Easiest: let GitHub build them (no installs on your computer)
+1. Push this branch to GitHub.
+2. Open the repository -> **Actions** -> **Build apps** -> **Run workflow**.
+3. Wait about 15 minutes. Open the finished run and download from **Artifacts**:
+   - `lexibox-windows`: an `.msi` and an `.exe` installer. Double-click one to install.
+   - `lexibox-android-debug`: an `.apk`. Copy it to the phone, open it, allow "install unknown apps".
+   The Android file is a *test* build (debug signed). The Play Store / Bazaar need a signed release build (phase 7).
+
+## On your own Windows computer
+Install once: Node.js 22, Rust (https://rustup.rs), and "Microsoft C++ Build Tools" (choose "Desktop development with C++").
+Then, in the project folder:
+
+    npm install
+    npx tauri dev        # opens the app in a window; edit js/ files, run again to see changes
+    npx tauri build      # makes the installers in src-tauri/target/release/bundle/
+
+## Android on your own computer
+Also install Android Studio (SDK + NDK), JDK 17, and set `ANDROID_HOME` and `NDK_HOME`. Then:
+
+    rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+    npx tauri android init     # once
+    npx tauri android dev      # runs on a connected phone (USB debugging on)
+    npx tauri android build --apk --debug
+
+## What to test first (the open questions from the plan)
+- Choose a big `.mdx` (200 MB+) and its `.mdd`: does indexing finish, does search stay fast?
+- Open an EPUB and tap words: does the selection work on Android?
+- Close and reopen the app: are words, dictionary and book still there?
+- Settings -> backup JSON: does the file download work in the app?
