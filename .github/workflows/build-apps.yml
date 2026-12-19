@@ -1,7 +1,10 @@
 name: Build apps
-# Runs by hand: GitHub -> Actions -> "Build apps" -> Run workflow.
+# Runs by hand, or when a tag named build-* is pushed: GitHub -> Actions -> "Build apps" -> Run workflow.
 # Results appear at the bottom of the run page, under "Artifacts".
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    tags: ['build-*']   # pushing a tag named build-1, build-2... also starts it
 
 jobs:
   windows:
