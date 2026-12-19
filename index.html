@@ -101,7 +101,9 @@
         <button id="rv-show" type="button" class="primary big">Show answer</button>
         <div id="rv-answer" class="rv-answer" hidden>
           <button id="rv-forgot" type="button" class="danger big">Forgot</button>
+          <button id="rv-hard" type="button" class="big fsrs-only" hidden>Hard</button>
           <button id="rv-ok" type="button" class="success big">Remembered</button>
+          <button id="rv-easy" type="button" class="big fsrs-only" hidden>Easy</button>
         </div>
       </div>
       <div id="rv-done" class="panel done" hidden>
@@ -149,6 +151,17 @@
 
       <div class="panel">
         <h2>Review</h2>
+        <label class="field">Schedule
+          <select id="set-scheduler">
+            <option value="leitner">Leitner boxes (simple)</option>
+            <option value="fsrs">FSRS (adapts to how well you remember each card)</option>
+          </select>
+          <small>FSRS asks you to rate each card Forgot, Hard, Remembered or Easy and picks the next date for it. Your existing cards keep their place when you switch, and you can switch back at any time.</small>
+        </label>
+        <label class="field" id="set-retention-wrap">Target recall with FSRS (%)
+          <input id="set-retention" type="number" min="70" max="97" step="1" inputmode="numeric">
+          <small>The chance of remembering a card on the day it comes due. 90 is a good start; higher means more reviews.</small>
+        </label>
         <label class="field">Box intervals in days
           <input id="set-intervals" type="text" inputmode="numeric" autocomplete="off">
           <small>One number per box. A correct answer moves a card up one box; a wrong answer sends it back to box 1. Correct in the last box means learned.</small>
@@ -300,6 +313,7 @@
   <script src="js/config.js"></script>
   <script src="js/zip.js"></script>
   <script src="js/docs.js"></script>
+  <script src="js/fsrs.js"></script>
   <script src="js/leitner.js"></script>
   <script src="js/mdict.js"></script>
   <script src="js/storage/memory.js"></script>

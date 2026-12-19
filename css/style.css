@@ -305,7 +305,9 @@ body.reading .entry-head h2 { font-size: 1.7rem; }
 .rv-def { white-space: pre-wrap; font-size: 1.05rem; }
 .rv-back-ctx { font-style: italic; color: var(--muted); }
 .rv-meta { font-size: .78rem; color: var(--muted); }
-.rv-answer { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; animation: rise .3s var(--ease) both; }
+.rv-answer { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; animation: rise .3s var(--ease) both; }
+#rv-answer.four { grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 620px) { #rv-answer.four { grid-template-columns: repeat(4, 1fr); } }
 #rv-show { animation: rise .3s var(--ease) both; }
 .done { text-align: center; padding-top: 26px; }
 .done-check { width: 64px; height: 64px; margin: 0 auto 8px; display: block; fill: none; stroke: var(--success); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }

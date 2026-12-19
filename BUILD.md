@@ -31,3 +31,10 @@ Also install Android Studio (SDK + NDK), JDK 17, and set `ANDROID_HOME` and `NDK
 - Open an EPUB and tap words: does the selection work on Android?
 - Close and reopen the app: are words, dictionary and book still there?
 - Settings -> backup JSON: does the file download work in the app?
+
+## Android extras (added by `scripts/patch-android.js`)
+After `npx tauri android init`, run `node scripts/patch-android.js`. It adds LexiBox to the text-selection menu of
+other apps (select a word anywhere, tap the three dots or "More", choose LexiBox). The GitHub workflow does this for you.
+
+## Saving files in the app
+Backup and Anki export open the system "Save as" screen (pick Downloads or any folder).

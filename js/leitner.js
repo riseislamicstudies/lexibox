@@ -3,9 +3,9 @@
  * No DOM, no storage. Works in browsers and Node (so it can be unit-tested).
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.Leitner = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./fsrs.js'));
+  else root.Leitner = factory(root.Fsrs);
+})(typeof self !== 'undefined' ? self : this, function (Fsrs) {
   'use strict';
 
   var BACKUP_FORMAT = 'leitner-dictionary-notebook';
@@ -14,6 +14,8 @@
   var DEFAULT_SETTINGS = {
     intervals: [1, 2, 4, 8, 16],   // days between reviews for box 1..5
     sessionLimit: 30,              // max cards per review session (0 = unlimited)
+    scheduler: 'leitner',          // 'leitner' (boxes) or 'fsrs' (memory model, see fsrs.js)
+    retention: 0.9,                // FSRS only: the chance of remembering a card when it comes due
     contextOnFront: false,         // show the context sentence on the front of review/Anki cards
     ankiDeck: 'Dictionary Notebook',
     ankiTag: 'dictionary-notebook'
@@ -59,6 +61,8 @@
       out.intervals = DEFAULT_SETTINGS.intervals.slice();
     }
     out.sessionLimit = Math.max(0, Math.min(1000, parseInt(out.sessionLimit, 10) || 0));
+    out.scheduler = out.scheduler === 'fsrs' ? 'fsrs' : 'leitner';
+    out.retention = Math.min(0.97, Math.max(0.7, Number(out.retention) || DEFAULT_SETTINGS.retention));
     out.contextOnFront = !!out.contextOnFront;
     out.ankiDeck = String(out.ankiDeck || DEFAULT_SETTINGS.ankiDeck).trim() || DEFAULT_SETTINGS.ankiDeck;
     out.ankiTag = String(out.ankiTag == null ? DEFAULT_SETTINGS.ankiTag : out.ankiTag).trim();
@@ -90,8 +94,13 @@
       source: String(fields.source || ''),
       created: nowIso, updated: nowIso,
       box: 1, due: today, learned: false,
-      reps: 0, lapses: 0, lastReview: null, history: []
+      reps: 0, lapses: 0, lastReview: null, fsrs: null, history: []
     };
+  }
+
+  function validFsrs(f) {
+    if (!f || typeof f !== 'object' || !isFinite(f.s) || !isFinite(f.d) || !isDateStr(f.last)) return null;
+    return { s: Math.max(0.001, +f.s), d: Math.min(10, Math.max(1, +f.d)), last: f.last };
   }
 
   // Coerce untrusted data (imported file) into a valid entry, or null.
@@ -114,6 +123,7 @@
       reps: Math.max(0, parseInt(raw.reps, 10) || 0),
       lapses: Math.max(0, parseInt(raw.lapses, 10) || 0),
       lastReview: isDateStr(raw.lastReview) ? raw.lastReview : null,
+      fsrs: validFsrs(raw.fsrs),
       history: Array.isArray(raw.history) ? raw.history.filter(function (h) { return h && isDateStr(h.d); }) : []
     };
   }
@@ -140,14 +150,54 @@
     return out.map(function (e) { return e.id; });
   }
 
-  // Returns an updated copy of the entry after the user answered.
-  function answer(entry, ok, settings, today, nowIso) {
+  function daysBetween(a, b) {
+    var x = a.split('-').map(Number), y = b.split('-').map(Number);
+    return Math.round((Date.UTC(y[0], y[1] - 1, y[2]) - Date.UTC(x[0], x[1] - 1, x[2])) / 864e5);
+  }
+
+  // Box shown for a card scheduled by FSRS: the highest box whose interval fits (keeps statistics and
+  // switching back to Leitner sensible).
+  function boxForInterval(days, iv) {
+    var box = 1;
+    for (var i = 1; i < iv.length; i++) if (days >= iv[i]) box = i + 1;
+    return box;
+  }
+
+  function answerFsrs(entry, grade, settings, today, at) {
     var iv = settings.intervals, last = iv.length;
     var from = Math.min(Math.max(entry.box || 1, 1), last);
     var e = Object.assign({}, entry);
     e.reps = (entry.reps || 0) + 1;
     e.lastReview = today;
+    e.updated = at;
+    var prev = validFsrs(entry.fsrs);
+    if (!prev && (entry.reps || 0) > 0) {
+      // A card that was reviewed with the boxes: start from the interval of its box.
+      prev = { s: iv[from - 1], d: 5, last: entry.lastReview || today };
+    }
+    var elapsed = prev ? Math.max(0, daysBetween(prev.last, today)) : 0;
+    var r = Fsrs.review(prev, grade, elapsed, settings.retention);
+    e.fsrs = { s: r.s, d: r.d, last: today };
+    e.due = addDays(today, r.interval);
+    e.learned = false;
+    e.box = boxForInterval(r.interval, iv);
+    if (grade === 1) e.lapses = (entry.lapses || 0) + 1;
+    e.history = (entry.history || []).concat([{ id: newId(), at: at, d: today, ok: grade >= 2, g: grade, from: from, to: e.box }]);
+    return e;
+  }
+
+  // Returns an updated copy of the entry after the user answered.
+  // `ok` is true/false, or a grade 1..4 (Again, Hard, Good, Easy) when the FSRS scheduler is used.
+  function answer(entry, ok, settings, today, nowIso) {
+    var grade = typeof ok === 'number' ? Math.min(4, Math.max(1, Math.round(ok))) : (ok ? 3 : 1);
+    ok = grade >= 2;
     var at = nowIso || new Date().toISOString();
+    if (settings.scheduler === 'fsrs') return answerFsrs(entry, grade, settings, today, at);
+    var iv = settings.intervals, last = iv.length;
+    var from = Math.min(Math.max(entry.box || 1, 1), last);
+    var e = Object.assign({}, entry);
+    e.reps = (entry.reps || 0) + 1;
+    e.lastReview = today;
     e.updated = at;
     if (ok) {
       if (from >= last) { e.learned = true; e.due = null; e.box = last; }
@@ -160,7 +210,7 @@
   }
 
   function resetProgress(entry, today, nowIso) {
-    return Object.assign({}, entry, { box: 1, due: today, learned: false, updated: nowIso || new Date().toISOString() });
+    return Object.assign({}, entry, { box: 1, due: today, learned: false, fsrs: null, updated: nowIso || new Date().toISOString() });
   }
 
   function stats(entries, today, nBoxes) {

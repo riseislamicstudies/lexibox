@@ -9,13 +9,14 @@
  */
 'use strict';
 
-var CACHE = 'dictionary-notebook-shell-v9';
+var CACHE = 'dictionary-notebook-shell-v10';
 var SHELL = [
   './',
   'index.html',
   'manifest.webmanifest',
   'css/style.css',
   'js/config.js',
+  'js/fsrs.js',
   'js/leitner.js',
   'js/mdict.js',
   'js/storage/memory.js',

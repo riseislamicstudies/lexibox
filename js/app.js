@@ -621,7 +621,12 @@
     more.textContent = 'Showing the newest ' + CAP + ' of ' + list.length + ' cards. Use the filter to find others.';
   }
 
+  // Saves a text file. In the installed app a "Save as" screen opens (blob links do not work in its
+  // WebView); in a browser it is a normal download. Resolves true when the file was written,
+  // false when the user cancelled.
   function download(name, text, type) {
+    var T = window.__TAURI__;
+    if (T && T.core && T.core.invoke) return T.core.invoke('save_text_file', { fileName: name, text: text });
     var blob = new Blob([text], { type: type });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -630,23 +635,30 @@
     a.click();
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 15000);
+    return Promise.resolve(true);
   }
 
   async function exportBackup() {
     if (!state.entries.length) { toast('There are no cards to back up yet.'); return; }
     var now = new Date().toISOString();
     var info = state.dict ? { title: state.dict.meta.title, file: state.dictRec && state.dictRec.name, entries: state.dict.size() } : null;
-    download('dictionary-notebook-' + L.todayStr() + '.json',
-      JSON.stringify(L.toBackup(state.entries, state.settings, info, now), null, 2), 'application/json');
+    var saved;
+    try {
+      saved = await download('dictionary-notebook-' + L.todayStr() + '.json',
+        JSON.stringify(L.toBackup(state.entries, state.settings, info, now), null, 2), 'application/json');
+    } catch (e) { toast('Could not save the backup: ' + (e && e.message || e), 6000, true); return; }
+    if (!saved) return;
     state.lastBackup = now;
     try { await Store.setKV('lastBackup', now); } catch (e) { /* not fatal */ }
     renderNotebook();
-    toast('Backup downloaded');
+    toast('Backup saved');
   }
 
-  function exportAnki() {
+  async function exportAnki() {
     if (!state.entries.length) { toast('There are no cards to export yet.'); return; }
-    download('anki-import-' + L.todayStr() + '.txt', L.toAnkiTSV(state.entries, state.settings), 'text/plain;charset=utf-8');
+    try {
+      if (!await download('anki-import-' + L.todayStr() + '.txt', L.toAnkiTSV(state.entries, state.settings), 'text/plain;charset=utf-8')) return;
+    } catch (e) { toast('Could not save the file: ' + (e && e.message || e), 6000, true); return; }
     toast('Exported ' + state.entries.length + ' cards. In AnkiDroid, choose Import and pick this file.', 6000);
   }
 
@@ -722,6 +734,8 @@
     back.appendChild(el('div', 'rv-meta', item.retry ? 'Second look: this will not change the schedule.' : (e.learned ? 'Learned' : 'Box ' + e.box)));
 
     s.revealed = false;
+    $('rv-hard').hidden = $('rv-easy').hidden = !isFsrs();
+    $('rv-answer').classList.toggle('four', isFsrs());
     show('rv-back', false); show('rv-answer', false); show('rv-show', true);
     $('rv-bar-fill').style.width = Math.round(s.pos / s.queue.length * 100) + '%';
     var card = document.querySelector('.rv-card');
@@ -736,13 +750,15 @@
     show('rv-back', true); show('rv-show', false); show('rv-answer', true);
   }
 
-  async function answerCard(ok) {
+  // `grade` is true/false, or 1..4 (Forgot, Hard, Remembered, Easy) with the FSRS schedule.
+  async function answerCard(grade) {
+    var ok = grade === true || grade >= 2;
     var s = state.session;
     if (!s || s.done || !s.revealed || s.busy) return;
     s.busy = true;
     var item = s.queue[s.pos], e = byId(item.id);
     if (e && !item.retry) {
-      var upd = L.answer(e, ok, state.settings, L.todayStr());
+      var upd = L.answer(e, grade, state.settings, L.todayStr());
       replaceEntry(upd);
       try { await Store.putEntry(upd); } catch (err) { toast('Could not save progress: ' + err.message, 5000, true); }
       if (ok) s.firstTry++; else s.forgot++;
@@ -763,12 +779,14 @@
     renderCard();
   }
 
+  function isFsrs() { return state.settings.scheduler === 'fsrs'; }
+
   function finishSession() {
     var s = state.session;
     s.done = true;
     var st = L.stats(state.entries, L.todayStr(), state.settings.intervals.length);
     var txt = 'You went through ' + s.total + ' card' + (s.total === 1 ? '' : 's') + ': ' + s.firstTry + ' remembered first time' +
-      (s.forgot ? ', ' + s.forgot + ' to practise again (back in box 1).' : '.');
+      (s.forgot ? ', ' + s.forgot + ' to practise again' + (isFsrs() ? '.' : ' (back in box 1).') : '.');
     if (st.due) txt += ' ' + st.due + ' more still due today.';
     $('rv-done-text').textContent = txt;
     show('rv-session', false); show('rv-idle', false); show('rv-done', true);
@@ -783,6 +801,9 @@
     var s = state.settings;
     $('set-intervals').value = s.intervals.join(', ');
     $('set-limit').value = s.sessionLimit;
+    $('set-scheduler').value = s.scheduler;
+    $('set-retention').value = Math.round(s.retention * 100);
+    $('set-retention-wrap').hidden = s.scheduler !== 'fsrs';
     $('set-ctx-front').checked = s.contextOnFront;
     $('set-deck').value = s.ankiDeck;
     $('set-tag').value = s.ankiTag;
@@ -892,8 +913,10 @@
     // review
     $('rv-start').addEventListener('click', startReview);
     $('rv-show').addEventListener('click', revealAnswer);
-    $('rv-ok').addEventListener('click', function () { answerCard(true); });
-    $('rv-forgot').addEventListener('click', function () { answerCard(false); });
+    $('rv-ok').addEventListener('click', function () { answerCard(isFsrs() ? 3 : true); });
+    $('rv-forgot').addEventListener('click', function () { answerCard(isFsrs() ? 1 : false); });
+    $('rv-hard').addEventListener('click', function () { answerCard(2); });
+    $('rv-easy').addEventListener('click', function () { answerCard(4); });
     $('rv-quit').addEventListener('click', endSession);
     $('rv-back-home').addEventListener('click', endSession);
     document.addEventListener('keydown', function (e) {
@@ -901,6 +924,7 @@
       var t = e.target && e.target.tagName;
       if (t === 'INPUT' || t === 'TEXTAREA') return;
       if (e.key === ' ' || e.key === 'Enter') { if (!state.session.revealed) { e.preventDefault(); revealAnswer(); } }
+      else if (isFsrs() && '1234'.indexOf(e.key) >= 0 && e.key) answerCard(+e.key);
       else if (e.key === '1') answerCard(false);
       else if (e.key === '2') answerCard(true);
     });
@@ -928,6 +952,10 @@
       }
       this.value = iv.join(', ');
       saveSettings({ intervals: iv });
+    });
+    $('set-scheduler').addEventListener('change', function () { saveSettings({ scheduler: this.value }); renderSettings(); });
+    $('set-retention').addEventListener('change', function () {
+      saveSettings({ retention: (parseInt(this.value, 10) || 90) / 100 }); renderSettings();
     });
     $('set-limit').addEventListener('change', function () { saveSettings({ sessionLimit: this.value }); });
     $('set-ctx-front').addEventListener('change', function () { saveSettings({ contextOnFront: this.checked }); });
@@ -1187,9 +1215,51 @@
     setTopbarVar();
   }
 
+  /* ================================================================ back button (Android back, browser back)
+     The page keeps one extra history entry. Pressing back lands on the entry below it, which closes the
+     top-most open thing (dialog, search box, definition panel, other tab) and puts the entry back.
+     With nothing left to close, the first press shows a hint and the second one leaves the app. */
+
+  var backArmed = false;
+  function closeTopLayer() {
+    var dlg = document.querySelector('dialog[open]');
+    if (dlg) { if (dlg.id !== 'progress-dialog') dlg.close(); return true; }
+    if (document.body.classList.contains('search-open')) { Reader.closeDrawer(); return true; }
+    if (document.body.classList.contains('sheet-open')) { Reader.hideSheet(); return true; }
+    if (state.tab !== 'lookup') { showTab('lookup'); return true; }
+    return false;
+  }
+  function pushBackEntry() { try { history.pushState({ lexibox: 'top' }, ''); } catch (e) { /* ignore */ } }
+  function initBack() {
+    try { history.replaceState({ lexibox: 'base' }, ''); } catch (e) { return; }
+    pushBackEntry();
+    window.addEventListener('popstate', function () {
+      if (closeTopLayer()) { pushBackEntry(); return; }
+      if (backArmed) { pushBackEntry(); return; }
+      backArmed = true;
+      toast('Press back again to exit', 2000);
+      setTimeout(function () { if (backArmed) { backArmed = false; pushBackEntry(); } }, 2200);
+    });
+  }
+
+  /* ================================================================ text sent by the Android "selection menu" */
+
+  function nativeText() {
+    var N = window.LexiBoxNative;
+    if (!N || !N.takePending) return;
+    var t = N.takePending();
+    if (!t) return;
+    Array.prototype.forEach.call(document.querySelectorAll('dialog[open]'), function (d) { if (d.id !== 'progress-dialog') d.close(); });
+    Reader.closeDrawer();
+    showTab('lookup');
+    handleShared(t, '');
+  }
+  window.__lexiboxNativeText = nativeText;
+
   /* ================================================================ boot */
 
   async function boot() {
+    initBack();
     bindUI();
     bindTour();
     bindReader();
@@ -1219,6 +1289,7 @@
     if (q && state.dict) { $('q').value = q; lookupWord(q, ''); }
     else if (shared) await handleShared(shared, params.get('title'));
     if (q || shared) { try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ } }
+    nativeText();
     var seen = false;
     try { seen = !!(await Store.getKV('tourSeen')); } catch (e) { /* show it */ }
     if (!seen) openTour();

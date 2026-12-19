@@ -5,7 +5,7 @@
   "description": "LexiBox: offline MDX dictionary, reader and Leitner notebook",
   "scripts": {
     "prepare-web": "node scripts/prepare-web.js",
-    "test": "node tests/test-leitner.js && node tests/test-mdict.js && node tests/test-media.js && node tests/test-store.js",
+    "test": "node tests/test-leitner.js && node tests/test-mdict.js && node tests/test-media.js && node tests/test-store.js && node tests/test-fsrs.js",
     "tauri": "tauri"
   },
   "devDependencies": {

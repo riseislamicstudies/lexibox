@@ -62,6 +62,7 @@ paginated; headings, bold/italic, lists, quotes and tables are kept. Your place,
     node tests/test-leitner.js
     node tests/test-media.js
     node tests/test-store.js
+    node tests/test-fsrs.js
     node tests/e2e.js
 
 ## Credits

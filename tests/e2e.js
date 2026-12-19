@@ -506,6 +506,20 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   check('a single shared word is looked up straight away', !(await page.evaluate(() => document.body.classList.contains('reading'))));
   fs.rmSync(fx, { recursive: true, force: true });
 
+  console.log('Back button and FSRS setting');
+  await page.goto(base);
+  await page.waitForSelector('.tabs button[data-tab="settings"]');
+  await page.click('.tabs button[data-tab="settings"]');
+  await page.mouse.click(5, 5);
+  await page.goBack();
+  await page.waitForFunction(() => document.querySelector('.tabs button[data-tab="lookup"]').classList.contains('active'));
+  check('back from another tab returns to the lookup tab (and stays in the app)', page.url().startsWith(base));
+  await page.click('.tabs button[data-tab="settings"]');
+  check('FSRS options are hidden by default', await page.evaluate(() => document.getElementById('set-retention-wrap').hidden));
+  await page.selectOption('#set-scheduler', 'fsrs');
+  check('choosing FSRS shows the recall target', await page.evaluate(() => !document.getElementById('set-retention-wrap').hidden));
+  await page.selectOption('#set-scheduler', 'leitner');
+
   console.log('Errors');
   check('no console or page errors', errors.length === 0, errors);
 
