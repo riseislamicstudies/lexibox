@@ -7,8 +7,8 @@ The apps are the same web app wrapped by Tauri 2. Nothing in `js/` changes betwe
 2. Open the repository -> **Actions** -> **Build apps** -> **Run workflow**.
 3. Wait about 15 minutes. Open the finished run and download from **Artifacts**:
    - `lexibox-windows`: an `.msi` and an `.exe` installer. Double-click one to install.
-   - `lexibox-android-debug`: an `.apk`. Copy it to the phone, open it, allow "install unknown apps".
-   The Android file is a *test* build (debug signed). The Play Store / Bazaar need a signed release build (phase 7).
+   - `lexibox-android`: an `.apk`. Copy it to the phone, open it, allow "install unknown apps".
+   The Android file is a release build for 64-bit ARM phones (most phones since ~2017), signed with a *test* key stored in `.github/lexibox-test.jks`. The key is public, so do not publish this file to a store with it; for Play / Bazaar / Myket we create a private key and keep it in GitHub secrets (phase 7). Updating over an older test build works because the key stays the same.
 
 ## On your own Windows computer
 Install once: Node.js 22, Rust (https://rustup.rs), and "Microsoft C++ Build Tools" (choose "Desktop development with C++").

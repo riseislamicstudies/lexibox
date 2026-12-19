@@ -33,18 +33,26 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android
       - run: npm ci
       - run: |
           export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           npx tauri android init
       - run: |
           export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
-          npx tauri android build --apk --debug
+          npx tauri android build --apk --target aarch64
+      - name: Align and sign the APK (test key, see BUILD.md)
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          UNSIGNED=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release-unsigned.apk' | head -1)
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" aligned.apk
+          "$BT/apksigner" sign --ks .github/lexibox-test.jks --ks-pass pass:lexibox-test --key-pass pass:lexibox-test --out LexiBox-android.apk aligned.apk
+          "$BT/apksigner" verify --verbose LexiBox-android.apk | head -5
+          ls -la LexiBox-android.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: lexibox-android-debug
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          name: lexibox-android
+          path: LexiBox-android.apk
 
   release:
     needs: [windows, android]
@@ -66,8 +74,8 @@ jobs:
           apk=$(find out -name '*.apk' | head -1)
           cp "$msi" files/LexiBox-windows.msi
           cp "$exe" files/LexiBox-windows-setup.exe
-          cp "$apk" files/LexiBox-android-debug.apk
+          cp "$apk" files/LexiBox-android.apk
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest files/* --prerelease --target "$GITHUB_SHA" \
             --title "Latest build" \
-            --notes "Built from commit ${GITHUB_SHA::7}. Android file is a test (debug) build."
+            --notes "Built from commit ${GITHUB_SHA::7}. Android file is for 64-bit ARM phones and signed with a test key."
