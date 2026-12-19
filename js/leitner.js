@@ -67,8 +67,16 @@
 
   /* ------------------------------------------------------------------ entries */
 
+  // UUID v4. Ids made by older versions ("e...") stay valid: ids are only ever compared as strings.
   function newId() {
-    return 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    var c = typeof crypto !== 'undefined' ? crypto : null;
+    if (c && c.randomUUID) return c.randomUUID();           // secure contexts only
+    var b = new Uint8Array(16);
+    if (c && c.getRandomValues) c.getRandomValues(b);
+    else for (var i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+    b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+    var h = Array.from(b, function (x) { return (x + 256).toString(16).slice(1); }).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
   }
 
   function newEntry(fields, today, nowIso) {
@@ -139,14 +147,15 @@
     var e = Object.assign({}, entry);
     e.reps = (entry.reps || 0) + 1;
     e.lastReview = today;
-    e.updated = nowIso || new Date().toISOString();
+    var at = nowIso || new Date().toISOString();
+    e.updated = at;
     if (ok) {
       if (from >= last) { e.learned = true; e.due = null; e.box = last; }
       else { e.box = from + 1; e.due = addDays(today, iv[e.box - 1]); e.learned = false; }
     } else {
       e.box = 1; e.learned = false; e.lapses = (entry.lapses || 0) + 1; e.due = addDays(today, iv[0]);
     }
-    e.history = (entry.history || []).concat([{ d: today, ok: !!ok, from: from, to: e.learned ? 'learned' : e.box }]);
+    e.history = (entry.history || []).concat([{ id: newId(), at: at, d: today, ok: !!ok, from: from, to: e.learned ? 'learned' : e.box }]);
     return e;
   }
 
