@@ -625,6 +625,19 @@
   // WebView); in a browser it is a normal download. Resolves true when the file was written,
   // false when the user cancelled.
   function download(name, text, type) {
+    var N = window.LexiBoxNative;
+    if (N && N.saveText) {
+      // Android app: Android's own "Save as" screen and file writing.
+      return new Promise(function (resolve, reject) {
+        window.__lexiboxSaved = function (status) {
+          window.__lexiboxSaved = null;
+          if (status === 'ok') resolve(true);
+          else if (status === 'cancel') resolve(false);
+          else reject(new Error(String(status).replace(/^error: /, '')));
+        };
+        N.saveText(name, String(type || '').split(';')[0], text);
+      });
+    }
     var T = window.__TAURI__;
     if (T && T.core && T.core.invoke) return T.core.invoke('save_text_file', { fileName: name, text: text });
     var blob = new Blob([text], { type: type });
