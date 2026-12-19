@@ -848,8 +848,82 @@
     renderBadges();
   }
 
+  /* ================================================================ account and sync */
+
+  var sync = null;
+
+  function fmtTime(iso) {
+    if (!iso) return 'never';
+    try { return new Date(iso).toLocaleString(); } catch (e) { return iso; }
+  }
+
+  function renderAccount() {
+    if (!sync) return;
+    var a = sync.account();
+    $('acc-out').hidden = !!a;
+    $('acc-in').hidden = !a;
+    if (a) {
+      $('acc-who').textContent = a.email;
+      $('acc-srv').textContent = a.server;
+      $('acc-last').textContent = fmtTime(a.lastSync);
+      var msg = { syncing: 'Syncing…', idle: 'Up to date.', error: 'Could not sync: ' + sync.error + ' It will retry later.' }[sync.status] || '';
+      $('acc-status').textContent = msg;
+      $('acc-sync').disabled = sync.status === 'syncing';
+    }
+  }
+
+  async function accountAction(fn, busy, done) {
+    var btns = ['acc-login', 'acc-register', 'acc-sync', 'acc-logout', 'acc-delete'].map($);
+    btns.forEach(function (b) { b.disabled = true; });
+    toast(busy, 60000);
+    try { await fn(); $('acc-pass').value = ''; toast(done); }
+    catch (e) { toast(e.message, 6000, true); }
+    btns.forEach(function (b) { b.disabled = false; });
+    renderAccount();
+  }
+
+  function deviceName() {
+    var ua = navigator.userAgent || '';
+    return /Android/i.test(ua) ? 'Android' : /Windows/i.test(ua) ? 'Windows' : /iPhone|iPad/i.test(ua) ? 'iOS' : 'Browser';
+  }
+
+  async function initSync() {
+    sync = Sync.create({ Store: Store, Leitner: L, boxes: function () { return state.settings.intervals.length; }, fetch: function (u, o) { return fetch(u, o); } });
+    sync.onStatus = renderAccount;
+    sync.onApplied = async function () {
+      state.entries = await Store.getEntries();
+      renderBadges();
+      if (state.tab === 'notebook') renderNotebook();
+      if (state.tab === 'review' && !state.session) renderReview();
+    };
+    Store.changes.onChange = function () { sync.schedule(); };
+    try { await sync.load(); } catch (e) { /* stays signed out */ }
+    renderAccount();
+    var kick = function () { if (sync.account() && navigator.onLine !== false) sync.syncNow().catch(function () { /* shown in the status */ }); };
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') kick(); });
+    window.addEventListener('online', kick);
+    kick();
+    $('acc-login').addEventListener('click', function () {
+      accountAction(function () { return sync.login($('acc-server').value, $('acc-email').value, $('acc-pass').value, deviceName()); }, 'Signing in…', 'Signed in and synced.');
+    });
+    $('acc-register').addEventListener('click', function () {
+      accountAction(function () { return sync.register($('acc-server').value, $('acc-email').value, $('acc-pass').value, deviceName()); }, 'Creating the account…', 'Account created. Your cards are uploaded.');
+    });
+    $('acc-sync').addEventListener('click', function () { accountAction(function () { return sync.syncNow(); }, 'Syncing…', 'Synced.'); });
+    $('acc-logout').addEventListener('click', function () {
+      if (!window.confirm('Sign out on this device? Your cards stay here; they just stop syncing.')) return;
+      accountAction(function () { return sync.logout(); }, 'Signing out…', 'Signed out.');
+    });
+    $('acc-delete').addEventListener('click', function () {
+      var pw = window.prompt('This permanently deletes your account and all cards stored on the server. Cards on this device stay. Type your password to confirm:');
+      if (!pw) return;
+      accountAction(function () { return sync.deleteAccount(pw); }, 'Deleting the account…', 'Account deleted.');
+    });
+  }
+
   async function wipeData() {
-    if (!window.confirm('Delete ALL cards and settings from this device? Download a backup first if you may need them. The dictionary is kept.')) return;
+    if (!window.confirm('Delete ALL cards and settings from this device (and sign out)? Download a backup first if you may need them. The dictionary is kept.')) return;
+    if (sync && sync.account()) { try { await sync.logout(); } catch (e) { /* signed out locally anyway */ } renderAccount(); }
     await Store.clearAll();
     state.entries = [];
     state.settings = L.normalizeSettings({});
@@ -1335,6 +1409,7 @@
     else if (shared) await handleShared(shared, params.get('title'));
     if (q || shared) { try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ } }
     nativeText();
+    await initSync();
     var seen = false;
     try { seen = !!(await Store.getKV('tourSeen')); } catch (e) { /* show it */ }
     if (!seen) openTour();

@@ -1,0 +1,11 @@
+# Hides internal files. (Apache / cPanel)
+<FilesMatch "^(config\.php|config\.sample\.php|schema\..*\.sql)$">
+  Require all denied
+</FilesMatch>
+Options -Indexes
+
+# Some cPanel setups drop the Authorization header; this passes it on to PHP.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+</IfModule>

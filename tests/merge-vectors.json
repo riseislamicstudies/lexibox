@@ -1,0 +1,311 @@
+[
+ {
+  "name": "newer version wins, histories are united",
+  "a": {
+   "id": "c1",
+   "word": "w",
+   "box": 2,
+   "due": "2026-01-02",
+   "reps": 1,
+   "lapses": 0,
+   "lastReview": "2026-01-03",
+   "updated": "2026-01-03T00:00:00.000Z",
+   "history": [
+    {
+     "id": "e1",
+     "at": "2026-01-03T08:00:00.000Z",
+     "d": "2026-01-03",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    }
+   ]
+  },
+  "b": {
+   "id": "c1",
+   "word": "w",
+   "box": 3,
+   "due": "2026-01-10",
+   "reps": 2,
+   "lapses": 0,
+   "lastReview": "2026-01-04",
+   "updated": "2026-01-04T00:00:00.000Z",
+   "history": [
+    {
+     "id": "e1",
+     "at": "2026-01-03T08:00:00.000Z",
+     "d": "2026-01-03",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    },
+    {
+     "id": "e2",
+     "at": "2026-01-04T09:00:00.000Z",
+     "d": "2026-01-04",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    }
+   ]
+  },
+  "expect": {
+   "id": "c1",
+   "word": "w",
+   "box": 3,
+   "due": "2026-01-10",
+   "reps": 2,
+   "lapses": 0,
+   "lastReview": "2026-01-04",
+   "updated": "2026-01-04T00:00:00.000Z",
+   "history": [
+    {
+     "id": "e1",
+     "at": "2026-01-03T08:00:00.000Z",
+     "d": "2026-01-03",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    },
+    {
+     "id": "e2",
+     "at": "2026-01-04T09:00:00.000Z",
+     "d": "2026-01-04",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "older edit on another device keeps its review",
+  "a": {
+   "id": "c1",
+   "word": "w",
+   "box": 1,
+   "due": "2026-01-02",
+   "reps": 1,
+   "lapses": 1,
+   "lastReview": "2026-02-01",
+   "updated": "2026-02-01T10:00:00.000Z",
+   "history": [
+    {
+     "id": "x1",
+     "at": "2026-02-01T10:00:00.000Z",
+     "d": "2026-02-01",
+     "ok": false,
+     "from": 1,
+     "to": 2
+    }
+   ]
+  },
+  "b": {
+   "id": "c1",
+   "word": "w",
+   "box": 2,
+   "due": "2026-01-02",
+   "reps": 1,
+   "lapses": 0,
+   "lastReview": "2026-02-01",
+   "updated": "2026-02-01T09:00:00.000Z",
+   "history": [
+    {
+     "id": "y1",
+     "at": "2026-02-01T09:00:00.000Z",
+     "d": "2026-02-01",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    }
+   ]
+  },
+  "expect": {
+   "id": "c1",
+   "word": "w",
+   "box": 1,
+   "due": "2026-01-02",
+   "reps": 1,
+   "lapses": 1,
+   "lastReview": "2026-02-01",
+   "updated": "2026-02-01T10:00:00.000Z",
+   "history": [
+    {
+     "id": "y1",
+     "at": "2026-02-01T09:00:00.000Z",
+     "d": "2026-02-01",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    },
+    {
+     "id": "x1",
+     "at": "2026-02-01T10:00:00.000Z",
+     "d": "2026-02-01",
+     "ok": false,
+     "from": 1,
+     "to": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "events without ids are matched by time, day and result",
+  "a": {
+   "id": "c1",
+   "word": "w",
+   "box": 1,
+   "due": "2026-01-02",
+   "reps": 1,
+   "lapses": 0,
+   "lastReview": null,
+   "updated": "2026-03-01T00:00:00.000Z",
+   "history": [
+    {
+     "at": "2026-03-01T01:00:00.000Z",
+     "d": "2026-03-01",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    }
+   ]
+  },
+  "b": {
+   "id": "c1",
+   "word": "w",
+   "box": 1,
+   "due": "2026-01-02",
+   "reps": 1,
+   "lapses": 0,
+   "lastReview": null,
+   "updated": "2026-03-01T00:00:00.000Z",
+   "history": [
+    {
+     "at": "2026-03-01T01:00:00.000Z",
+     "d": "2026-03-01",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    }
+   ]
+  },
+  "expect": {
+   "id": "c1",
+   "word": "w",
+   "box": 1,
+   "due": "2026-01-02",
+   "reps": 1,
+   "lapses": 0,
+   "lastReview": null,
+   "updated": "2026-03-01T00:00:00.000Z",
+   "history": [
+    {
+     "at": "2026-03-01T01:00:00.000Z",
+     "d": "2026-03-01",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "same time: the card with more reviews wins, in either order",
+  "a": {
+   "id": "c1",
+   "word": "w",
+   "box": 2,
+   "due": "2026-01-02",
+   "reps": 1,
+   "lapses": 0,
+   "lastReview": null,
+   "updated": "2026-04-01T00:00:00.000Z",
+   "history": []
+  },
+  "b": {
+   "id": "c1",
+   "word": "w",
+   "box": 3,
+   "due": "2026-01-02",
+   "reps": 3,
+   "lapses": 0,
+   "lastReview": null,
+   "updated": "2026-04-01T00:00:00.000Z",
+   "history": []
+  },
+  "expect": {
+   "id": "c1",
+   "word": "w",
+   "box": 3,
+   "due": "2026-01-02",
+   "reps": 3,
+   "lapses": 0,
+   "lastReview": null,
+   "updated": "2026-04-01T00:00:00.000Z",
+   "history": []
+  }
+ },
+ {
+  "name": "old events with only a day, no id",
+  "a": {
+   "id": "c1",
+   "word": "w",
+   "box": 1,
+   "due": "2026-01-02",
+   "reps": 0,
+   "lapses": 0,
+   "lastReview": null,
+   "updated": "2026-05-01T00:00:00.000Z",
+   "history": [
+    {
+     "d": "2026-04-01",
+     "ok": false,
+     "from": 2,
+     "to": 1
+    }
+   ]
+  },
+  "b": {
+   "id": "c1",
+   "word": "edited",
+   "box": 1,
+   "due": "2026-01-02",
+   "reps": 0,
+   "lapses": 0,
+   "lastReview": null,
+   "updated": "2026-05-02T00:00:00.000Z",
+   "history": [
+    {
+     "d": "2026-04-02",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    }
+   ]
+  },
+  "expect": {
+   "id": "c1",
+   "word": "edited",
+   "box": 1,
+   "due": "2026-01-02",
+   "reps": 0,
+   "lapses": 0,
+   "lastReview": null,
+   "updated": "2026-05-02T00:00:00.000Z",
+   "history": [
+    {
+     "d": "2026-04-01",
+     "ok": false,
+     "from": 2,
+     "to": 1
+    },
+    {
+     "d": "2026-04-02",
+     "ok": true,
+     "from": 1,
+     "to": 2
+    }
+   ]
+  }
+ }
+]

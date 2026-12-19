@@ -222,6 +222,7 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   await page.setInputFiles('#file-dict', otherDict);
   await page.waitForFunction(() => document.getElementById('dict-title').textContent.includes('Other Dictionary B'), null, { timeout: 20000 });
   check('a dictionary chosen from storage (with encrypted key index) replaces the bundled one', true);
+  await page.waitForFunction(() => document.getElementById('dict-info').textContent.includes('none'), null, { timeout: 5000 }).catch(() => {});
   check('choosing a dictionary without .mdd files removes the old media', (await page.textContent('#dict-info')).includes('none') && await page.isHidden('#btn-clear-media'));
   await page.click('.tabs button[data-tab=lookup]');
   await page.fill('#q', 'zebra'); await page.press('#q', 'Enter');

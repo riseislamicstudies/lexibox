@@ -64,7 +64,13 @@ paginated; headings, bold/italic, lists, quotes and tables are kept. Your place,
     node tests/test-store.js
     node tests/test-fsrs.js
     node tests/test-sqlite.js
+    node tests/test-sync.js          # needs php
+    php server/tests/run.php
     node tests/e2e.js
 
 ## Credits
 Developed by Hosein Sheibah - https://sheibah.ir
+
+## Account and sync (optional)
+
+See `server/README.md` for the server (PHP + MySQL, cPanel friendly). In the app: Settings → Account and sync.

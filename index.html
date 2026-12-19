@@ -149,6 +149,36 @@
         <label class="check"><input id="set-dict-style" type="checkbox"> Use the dictionary’s own colours, fonts and images</label>
       </div>
 
+      <div class="panel" id="account-panel">
+        <h2>Account and sync</h2>
+        <p class="hint">Optional. Sign in on each device to keep your notebook and review progress the same everywhere. The app keeps working offline and syncs when it can. Your settings and dictionary are not synced.</p>
+        <div id="acc-out">
+          <label class="field">Server address
+            <input id="acc-server" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://example.com/lexibox-api">
+            <small>The address of your LexiBox server (see server/README.md).</small>
+          </label>
+          <label class="field">Email
+            <input id="acc-email" type="email" autocomplete="username" autocapitalize="off">
+          </label>
+          <label class="field">Password (at least 8 characters)
+            <input id="acc-pass" type="password" autocomplete="current-password">
+          </label>
+          <div class="btn-row">
+            <button id="acc-login" class="primary" type="button">Sign in</button>
+            <button id="acc-register" type="button">Create account</button>
+          </div>
+        </div>
+        <div id="acc-in" hidden>
+          <dl class="info"><dt>Signed in as</dt><dd id="acc-who"></dd><dt>Server</dt><dd id="acc-srv"></dd><dt>Last sync</dt><dd id="acc-last"></dd></dl>
+          <p id="acc-status" class="hint" role="status"></p>
+          <div class="btn-row">
+            <button id="acc-sync" class="primary" type="button">Sync now</button>
+            <button id="acc-logout" type="button">Sign out</button>
+            <button id="acc-delete" class="danger" type="button">Delete account</button>
+          </div>
+        </div>
+      </div>
+
       <div class="panel">
         <h2>Review</h2>
         <label class="field">Schedule
@@ -314,6 +344,7 @@
   <script src="js/zip.js"></script>
   <script src="js/docs.js"></script>
   <script src="js/fsrs.js"></script>
+  <script src="js/sync.js"></script>
   <script src="js/leitner.js"></script>
   <script src="js/mdict.js"></script>
   <script src="js/storage/memory.js"></script>

@@ -312,6 +312,40 @@
   }
 
   // Merge imported entries into existing ones by id; the more recently updated copy wins.
+  /*
+   * Merge two versions of the same card (from two devices). The version changed last decides the
+   * schedule and the text; the review history of both is kept (an event is the same event if it has the
+   * same id), so a review done on another device is never lost. The server (server/lib/merge.php) does
+   * exactly the same; tests/merge-vectors.json is checked by both.
+   */
+  function eventKey(h) { return h.id || ((h.at || '') + '|' + (h.d || '') + '|' + (h.ok ? 1 : 0)); }
+  function eventTime(h) { return h.at || h.d || ''; }
+  function tieKey(e) { return String(e.reps || 0).padStart(9, '0') + '|' + (e.due || '') + '|' + (e.box || 0); }
+
+  function mergeEntry(a, b) {
+    var ua = a.updated || '', ub = b.updated || '';
+    var winner = ub > ua ? b : ua > ub ? a : (tieKey(b) > tieKey(a) ? b : a);
+    var out = Object.assign({}, winner);
+    var seen = {}, hist = [];
+    (a.history || []).concat(b.history || []).forEach(function (h) {
+      var k = eventKey(h);
+      if (!seen[k]) { seen[k] = true; hist.push(h); }
+    });
+    hist.sort(function (x, y) {
+      var tx = eventTime(x), ty = eventTime(y);
+      if (tx !== ty) return tx < ty ? -1 : 1;
+      var kx = eventKey(x), ky = eventKey(y);
+      return kx < ky ? -1 : kx > ky ? 1 : 0;
+    });
+    out.history = hist;
+    out.reps = Math.max(a.reps || 0, b.reps || 0);
+    out.lapses = Math.max(a.lapses || 0, b.lapses || 0);
+    out.updated = ua > ub ? ua : ub;
+    var la = a.lastReview || '', lb = b.lastReview || '';
+    out.lastReview = (la > lb ? la : lb) || null;
+    return out;
+  }
+
   function mergeEntries(existing, incoming) {
     var byId = new Map();
     existing.forEach(function (e) { byId.set(e.id, e); });
@@ -333,6 +367,6 @@
     newEntry: newEntry, normalizeEntry: normalizeEntry,
     isDue: isDue, buildQueue: buildQueue, answer: answer, resetProgress: resetProgress, stats: stats,
     escapeHtml: escapeHtml, textToHtml: textToHtml, contextHtml: contextHtml, cardFaces: cardFaces,
-    toAnkiTSV: toAnkiTSV, toBackup: toBackup, parseBackup: parseBackup, mergeEntries: mergeEntries
+    toAnkiTSV: toAnkiTSV, toBackup: toBackup, parseBackup: parseBackup, mergeEntries: mergeEntries, mergeEntry: mergeEntry
   };
 });
