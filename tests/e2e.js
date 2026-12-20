@@ -87,7 +87,7 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   await page.waitForSelector('#tour-dialog[open]');
   check('tutorial opens on first launch', (await page.textContent('#tour-title')) === 'Welcome');
   check('Back is hidden on the first step', await page.isHidden('#tour-back'));
-  for (let i = 0; i < 5; i++) { await page.click("#tour-next"); if (i === 1) await shot(page, '0-tour-step3'); }
+  for (let i = 0; i < 5; i++) { await page.click("#tour-next"); if (i === 3) { check('the tour asks which review method to use', (await page.$$('#tour-body .mode')).length === 2 && (await page.getAttribute('#tour-body .mode.on', 'data-mode')) === 'leitner'); } if (i === 1) await shot(page, '0-tour-step3'); }
   check('last step shows the developer credit',
     (await page.textContent('#tour-body')).includes('Hosein Sheibah') &&
     (await page.getAttribute('#tour-body a', 'href')) === 'https://sheibah.ir');
@@ -319,7 +319,6 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   };
   const openBook = async (name) => {
     if (await page.evaluate(() => document.body.classList.contains('reading'))) {
-      page.once('dialog', d => d.accept());
       await page.evaluate(() => document.getElementById('rd-btn-close').click());
       await page.waitForFunction(() => !document.body.classList.contains('reading'));
     }
@@ -336,7 +335,7 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   await page.click('#od-read');
   await page.waitForFunction(() => document.body.classList.contains('reading'));
   check('pasted text opens in the reader', (await page.textContent('#rd-title')).includes('Pasted text'));
-  check('the clear button says Clear', (await page.textContent('#rd-btn-close')).trim() === 'Clear');
+  check('the close button says Close book', (await page.textContent('#rd-btn-close')).trim() === 'Close book');
   await openBook('sample.epub');
   check('epub opens and fills the home page', await page.evaluate(() => document.getElementById('reader').getBoundingClientRect().height > 300));
   check('epub heading is rendered as a heading', (await page.textContent('#rd-flow h1')) === 'The First Chapter');
@@ -441,7 +440,6 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   check('a binary file is refused and the current book stays open', await page.evaluate(() => document.body.classList.contains('reading')));
 
   // close the book
-  page.once('dialog', d => d.accept());
   await page.evaluate(() => document.getElementById('rd-btn-close').click());
   await page.waitForFunction(() => !document.body.classList.contains('reading'));
   check('closing the book returns to the plain home page', await page.isVisible('#btn-open-doc'));
@@ -479,7 +477,6 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   await shot(page, '15-demo-end');
   await page.click('#coach-next');
   check('Done hides the coach', await page.isHidden('#coach'));
-  page.once('dialog', d => d.accept());
   await page.evaluate(() => document.getElementById('rd-btn-close').click());
   await page.waitForFunction(() => !document.body.classList.contains('reading'));
 
@@ -499,12 +496,52 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   await page.waitForSelector('#card-dialog[open]');
   check('shared text gives the surrounding sentence as context', (await page.inputValue('#cd-ctx')) === 'A zebra runs fast, today.', await page.inputValue('#cd-ctx'));
   await page.click('#cd-cancel');
-  page.once('dialog', d => d.accept());
   await page.evaluate(() => document.getElementById('rd-btn-close').click());
   await page.waitForFunction(() => !document.body.classList.contains('reading'));
   await page.goto(base + '?text=' + encodeURIComponent('zebra'));
   await page.waitForFunction(() => document.getElementById('entry-word').textContent === 'zebra', null, { timeout: 20000 });
   check('a single shared word is looked up straight away', !(await page.evaluate(() => document.body.classList.contains('reading'))));
+  console.log('Libraries');
+  // dictionaries: the bundled one and the one chosen earlier are both kept, and one tap switches
+  check('the dictionary title is a button that shows the active dictionary', (await page.textContent('#dict-title')).includes('Other Dictionary B'));
+  await page.click('#dict-title');
+  await page.waitForSelector('#dict-dialog[open]');
+  const dictRows = await page.$$eval('#dict-pick-list li', l => l.map(x => x.textContent));
+  check('the quick picker lists every dictionary on the device', dictRows.length >= 2 && dictRows.some(t => t.includes('Test Dictionary A')) && dictRows.some(t => t.includes('Other Dictionary B')), dictRows);
+  await page.click('#dict-pick-list li:has-text("Test Dictionary A") .lib-main');
+  await page.waitForFunction(() => document.getElementById('dict-title').textContent.includes('Test Dictionary A'), null, { timeout: 15000 });
+  check('tapping another dictionary switches to it', !(await page.evaluate(() => document.getElementById('dict-dialog').open)));
+  await page.fill('#q', 'run'); await page.press('#q', 'Enter');
+  await page.waitForSelector('#entry-view .chunk');
+  check('lookup works in the switched dictionary', true);
+  await page.reload();
+  await page.waitForFunction(() => !document.getElementById('q').disabled, null, { timeout: 20000 });
+  check('the chosen dictionary is remembered after a reload', (await page.textContent('#dict-title')).includes('Test Dictionary A'));
+  // books: a library with a saved place for each
+  await page.click('#btn-lib');
+  await page.waitForSelector('#library-dialog[open]');
+  const bookRows = await page.$$eval('#lib-list li .lib-name', l => l.map(x => x.textContent));
+  check('the library lists opened books', bookRows.some(t => t.includes('Pasted text')) && bookRows.some(t => t.includes('Shared text')) && bookRows.length >= 3, bookRows);
+  await page.click('#lib-list li:has-text("Pasted text") .lib-main');
+  await page.waitForFunction(() => document.body.classList.contains('reading') && document.getElementById('rd-title').textContent.includes('Pasted text'), null, { timeout: 10000 });
+  check('a book from the library opens', true);
+  await page.reload();
+  await page.waitForFunction(() => document.body.classList.contains('reading'), null, { timeout: 15000 });
+  check('the open book comes back after a reload', (await page.textContent('#rd-title')).includes('Pasted text'));
+  await page.evaluate(() => document.getElementById('rd-btn-close').click());
+  await page.waitForFunction(() => !document.body.classList.contains('reading'));
+  await page.reload();
+  await page.waitForFunction(() => !document.getElementById('q').disabled, null, { timeout: 20000 });
+  check('a closed book stays closed after a reload but remains in the library', !(await page.evaluate(() => document.body.classList.contains('reading'))) && (await page.evaluate(() => Store.getKV('books'))).length >= 3);
+  await page.click('#btn-lib');
+  await page.waitForSelector('#library-dialog[open]');
+  const before = await page.$$eval('#lib-list li', l => l.length);
+  page.once('dialog', d => d.accept());
+  await page.click('#lib-list li:has-text("Shared text") .lib-x');
+  await page.waitForFunction((n) => document.querySelectorAll('#lib-list li').length === n - 1, before);
+  check('removing a book takes it off the list', true);
+  await page.click('#lib-close');
+
   fs.rmSync(fx, { recursive: true, force: true });
 
   console.log('Back button and FSRS setting');
@@ -516,10 +553,11 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   await page.waitForFunction(() => document.querySelector('.tabs button[data-tab="lookup"]').classList.contains('active'));
   check('back from another tab returns to the lookup tab (and stays in the app)', page.url().startsWith(base));
   await page.click('.tabs button[data-tab="settings"]');
+  check('two review methods are shown as cards and Boxes is the default', (await page.$$('#tab-settings .mode')).length === 2 && (await page.getAttribute('#tab-settings .mode.on', 'data-mode')) === 'leitner' && (await page.textContent('#tab-settings .mode[data-mode=leitner]')).includes('Default'));
   check('FSRS options are hidden by default', await page.evaluate(() => document.getElementById('set-retention-wrap').hidden));
-  await page.selectOption('#set-scheduler', 'fsrs');
+  await page.click('#tab-settings .mode[data-mode=fsrs]');
   check('choosing FSRS shows the recall target', await page.evaluate(() => !document.getElementById('set-retention-wrap').hidden));
-  await page.selectOption('#set-scheduler', 'leitner');
+  await page.click('#tab-settings .mode[data-mode=leitner]');
 
   console.log('Errors');
   check('no console or page errors', errors.length === 0, errors);

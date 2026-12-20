@@ -16,13 +16,18 @@
   <header class="topbar">
     <span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="14" height="12" rx="2"/><path d="M7 8V6.5A1.5 1.5 0 0 1 8.5 5h11A1.5 1.5 0 0 1 21 6.5v9a1.5 1.5 0 0 1-1.5 1.5H17"/></svg></span>
     <h1>Dictionary Notebook</h1>
-    <span id="dict-title" class="dict-title"></span>
+    <button id="dict-title" type="button" class="dict-title" aria-haspopup="dialog" aria-label="Choose a dictionary"></button>
   </header>
   <div id="storage-warning" class="banner" hidden>Storage is unavailable in this browser mode: your notebook will not be saved. Export a backup often.</div>
 
   <main id="main">
     <!-- ============================ LOOKUP ============================ -->
     <section id="tab-lookup" class="tab active" aria-label="Dictionary">
+      <div id="acc-promo" class="promo" hidden>
+        <div class="promo-text"><b>Take your notebook everywhere</b><span>Sign in to sync your cards between your phone and other devices.</span></div>
+        <button id="promo-go" type="button" class="primary small">Sign in</button>
+        <button id="promo-x" type="button" class="promo-x" aria-label="Not now">×</button>
+      </div>
       <div id="drawer" class="drawer">
         <form id="search-form" class="searchbar" autocomplete="off">
           <label class="sb">
@@ -36,11 +41,13 @@
           <button id="rd-btn-toc" type="button" class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Contents</button>
           <button id="rd-btn-aa" type="button" class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18 8 6l5 12M5 14h6M15 18l3.5-8 3.5 8M16.3 15.5h4.4"/></svg>Text</button>
           <button id="rd-btn-open" type="button" class="chip" aria-label="Open a file or paste text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>Open</button>
-          <button id="rd-btn-close" type="button" class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>Clear</button>
+          <button id="rd-btn-lib" type="button" class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4v16H5zM11 4h4v16h-4zM17.5 5.5l3.4 1-3.6 13.5-3.4-1z"/></svg>Library</button>
+          <button id="rd-btn-close" type="button" class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>Close book</button>
         </div>
         <ul id="suggest" class="suggest" hidden></ul>
         <div id="import-row" class="import-row">
           <button id="btn-open-doc" type="button" class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>Open or paste text</button>
+          <button id="btn-lib" type="button" class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4v16H5zM11 4h4v16h-4zM17.5 5.5l3.4 1-3.6 13.5-3.4-1z"/></svg>Library <span class="n"></span></button>
           <button id="btn-demo" type="button" class="chip demo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Try the demo</button>
         </div>
         <input id="file-doc" type="file" hidden>
@@ -135,10 +142,11 @@
     <!-- ============================ SETTINGS ============================ -->
     <section id="tab-settings" class="tab" aria-label="Settings">
       <div class="panel">
-        <h2>Dictionary</h2>
+        <h2>Dictionaries</h2>
+        <ul id="dict-list" class="libs"></ul>
         <dl id="dict-info" class="info"></dl>
         <div class="btn-row">
-          <label class="btn primary file-btn">Choose dictionary file<input id="file-dict" type="file" multiple hidden></label>
+          <label class="btn primary file-btn">Add a dictionary (.mdx)<input id="file-dict" type="file" multiple hidden></label>
           <button id="btn-bundled" type="button">Use the bundled dictionary</button>
         </div>
         <p class="hint">Pick an <b>.mdx</b> file from your phone. It is copied into the app and works offline. If it has resource files (<b>.mdd</b>: styles, images, pronunciation audio), select them together with the .mdx.</p>
@@ -150,46 +158,37 @@
       </div>
 
       <div class="panel" id="account-panel">
-        <h2>Account and sync</h2>
-        <p class="hint">Optional. Sign in on each device to keep your notebook and review progress the same everywhere. The app keeps working offline and syncs when it can. Your settings and dictionary are not synced.</p>
+        <h2>Account</h2>
         <div id="acc-out">
-          <label class="field">Email
-            <input id="acc-email" type="email" autocomplete="username" autocapitalize="off">
-          </label>
-          <label class="field">Password (at least 8 characters)
-            <input id="acc-pass" type="password" autocomplete="current-password">
-          </label>
-          <details class="adv"><summary>Advanced: use another server</summary>
-            <label class="field">Server address
-              <input id="acc-server" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="">
-              <small>Leave empty to use the default LexiBox server.</small>
-            </label>
-          </details>
-          <div class="btn-row">
-            <button id="acc-login" class="primary" type="button">Sign in</button>
-            <button id="acc-register" type="button">Create account</button>
-          </div>
+          <p class="lead">Keep your notebook and review progress on all your devices, with an automatic backup.</p>
+          <button id="acc-open" class="primary" type="button">Sign in or create an account</button>
         </div>
         <div id="acc-in" hidden>
-          <dl class="info"><dt>Signed in as</dt><dd id="acc-who"></dd><dt>Server</dt><dd id="acc-srv"></dd><dt>Last sync</dt><dd id="acc-last"></dd></dl>
-          <p id="acc-status" class="hint" role="status"></p>
+          <div class="acc-card">
+            <span id="acc-avatar" class="avatar" aria-hidden="true"></span>
+            <div class="acc-id"><b id="acc-who"></b><span id="acc-status" class="acc-status" role="status"></span></div>
+          </div>
+          <p class="hint">Last sync: <span id="acc-last"></span></p>
           <div class="btn-row">
             <button id="acc-sync" class="primary" type="button">Sync now</button>
             <button id="acc-logout" type="button">Sign out</button>
-            <button id="acc-delete" class="danger" type="button">Delete account</button>
           </div>
+          <details class="adv"><summary>Delete my account</summary>
+            <p class="hint">This permanently deletes your account and the cards stored on the server. Cards on this device stay.</p>
+            <button id="acc-delete" class="danger" type="button">Delete account…</button>
+          </details>
         </div>
       </div>
 
       <div class="panel">
         <h2>Review</h2>
-        <label class="field">Schedule
-          <select id="set-scheduler">
-            <option value="leitner">Leitner boxes (simple)</option>
-            <option value="fsrs">FSRS (adapts to how well you remember each card)</option>
-          </select>
-          <small>FSRS asks you to rate each card Forgot, Hard, Remembered or Easy and picks the next date for it. Your existing cards keep their place when you switch, and you can switch back at any time.</small>
-        </label>
+        <div class="field">How should reviews work?
+          <div class="modes" role="radiogroup" aria-label="Review method">
+            <button type="button" class="mode" role="radio" data-mode="leitner"><span class="mode-t">Boxes <em>Default</em></span><span class="mode-d">Simple and predictable. A card you remember moves up a box and returns after a longer gap. Forgetting sends it back to box 1.</span></button>
+            <button type="button" class="mode" role="radio" data-mode="fsrs"><span class="mode-t">Smart (FSRS)</span><span class="mode-d">Adapts to each card. You rate it Forgot, Hard, Remembered or Easy, and the next date is worked out from how well you remember it. Usually fewer reviews.</span></button>
+          </div>
+          <small>You can switch at any time. Your cards keep their place.</small>
+        </div>
         <label class="field" id="set-retention-wrap">Target recall with FSRS (%)
           <input id="set-retention" type="number" min="70" max="97" step="1" inputmode="numeric">
           <small>The chance of remembering a card on the day it comes due. 90 is a good start; higher means more reviews.</small>
@@ -298,6 +297,54 @@
       <span class="spacer"></span>
       <button id="od-cancel" type="button">Cancel</button>
       <button id="od-read" type="button" class="primary" disabled>Read</button>
+    </div>
+  </dialog>
+
+  <!-- sign in / create account -->
+  <dialog id="acc-dialog" aria-labelledby="ad-title">
+    <h3 id="ad-title">Your account</h3>
+    <div class="seg" role="tablist">
+      <button id="acc-tab-in" type="button" role="tab" class="on">Sign in</button>
+      <button id="acc-tab-up" type="button" role="tab">Create account</button>
+    </div>
+    <form id="acc-form" autocomplete="on">
+      <label class="field">Email
+        <input id="acc-email" name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+      </label>
+      <label class="field">Password
+        <span class="pw"><input id="acc-pass" name="password" type="password" autocomplete="current-password" minlength="8" required><button id="acc-show" type="button" class="link" aria-label="Show password">Show</button></span>
+        <small id="acc-pass-hint" hidden>At least 8 characters.</small>
+      </label>
+      <p id="acc-err" class="form-err" role="alert" hidden></p>
+      <ul class="perks"><li>Sync cards and progress across devices</li><li>Automatic backup on the server</li><li>Works offline, syncs when online</li></ul>
+      <div class="dialog-actions">
+        <button id="acc-cancel" type="button">Not now</button>
+        <span class="spacer"></span>
+        <button id="acc-submit" type="submit" class="primary">Sign in</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- quick dictionary switcher -->
+  <dialog id="dict-dialog" aria-labelledby="dp-title">
+    <h3 id="dp-title">Your dictionaries</h3>
+    <ul id="dict-pick-list" class="libs"></ul>
+    <div class="dialog-actions">
+      <label class="btn file-btn">Add a dictionary<input id="file-dict-pick" type="file" multiple hidden></label>
+      <span class="spacer"></span>
+      <button id="dict-pick-close" type="button" class="primary">Done</button>
+    </div>
+  </dialog>
+
+  <!-- reading library -->
+  <dialog id="library-dialog" aria-labelledby="lib-title">
+    <h3 id="lib-title">Your books</h3>
+    <p id="lib-empty" class="hint">No books yet. Open a file or paste text and it appears here, with your place saved.</p>
+    <ul id="lib-list" class="libs"></ul>
+    <div class="dialog-actions">
+      <button id="lib-add" type="button">Open or paste…</button>
+      <span class="spacer"></span>
+      <button id="lib-close" type="button" class="primary">Done</button>
     </div>
   </dialog>
 

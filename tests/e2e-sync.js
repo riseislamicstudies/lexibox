@@ -27,6 +27,7 @@ function check(name, ok) { if (ok) { passed++; console.log('  ok   ' + name); } 
   async function open() {
     const ctx = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'block' });
     const page = await ctx.newPage();
+    await page.addInitScript((u) => { window.__srv = u; Object.defineProperty(window, 'LEXIBOX_SERVER', { get() { return window.__srv; }, set() {} }); }, api);
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('dialog', (d) => d.accept('secret-pass-1'));
     await page.goto(base);
@@ -38,27 +39,36 @@ function check(name, ok) { if (ok) { passed++; console.log('  ok   ' + name); } 
     return page;
   }
   async function signIn(page, mode) {
-    await page.evaluate(() => { const b = document.querySelector('.tabs button[data-tab=settings]'); b.click(); });
-    await page.evaluate(() => { document.querySelector('#acc-in').closest('.panel').querySelector('details').open = true; });
-    await page.fill('#acc-server', api);
+    await page.evaluate(() => { document.querySelector('.tabs button[data-tab=settings]').click(); });
+    await page.click('#acc-open');
+    await page.click(mode === 'register' ? '#acc-tab-up' : '#acc-tab-in');
     await page.fill('#acc-email', 'ui@example.com');
     await page.fill('#acc-pass', 'secret-pass-1');
-    await page.click(mode === 'register' ? '#acc-register' : '#acc-login');
+    await page.click('#acc-submit');
     await page.waitForFunction(() => !document.getElementById('acc-in').hidden, null, { timeout: 15000 });
   }
   try {
     const A = await open(), B = await open();
-    await A.evaluate(() => { document.querySelector('.tabs button[data-tab=settings]').click(); });
-    check('account panel starts signed out', await A.isVisible('#acc-out') && await A.isHidden('#acc-in'));
-    await A.evaluate(() => { document.querySelector('details.adv').open = true; });
-    await A.fill('#acc-server', 'http://127.0.0.1:1'); await A.fill('#acc-email', 'a@b.co'); await A.fill('#acc-pass', 'secret-pass-1');
-    await A.click('#acc-login');
-    await A.waitForFunction(() => /reach/i.test(document.getElementById('toast').textContent), null, { timeout: 10000 });
-    check('a wrong server address shows a clear error', true);
-
+    check('the home page invites you to sign in', await A.isVisible('#acc-promo'));
+    await A.click('#promo-go');
+    await A.waitForSelector('#acc-dialog[open]');
+    await A.fill('#acc-email', 'a@b.co'); await A.fill('#acc-pass', 'secret-pass-1');
+    await A.evaluate(() => { window.__srv = 'http://127.0.0.1:1'; });
+    await A.click('#acc-submit');
+    await A.waitForFunction(() => !document.getElementById('acc-err').hidden && /reach/i.test(document.getElementById('acc-err').textContent), null, { timeout: 10000 });
+    check('a wrong server shows a clear error inside the form', true);
+    await A.evaluate(() => { window.__srv = ''; });
+    await A.evaluate(() => { document.getElementById('acc-dialog').close(); });
+    await A.click('#promo-x');
+    check('the invitation can be dismissed', await A.isHidden('#acc-promo'));
+    await A.reload();
+    await A.waitForFunction(() => !document.getElementById('q').disabled || true);
+    await A.waitForTimeout(800);
+    check('and stays dismissed after a reload', await A.isHidden('#acc-promo'));
+    await A.evaluate((u) => { window.__srv = u; }, api);
     await A.evaluate(() => Store.putEntry({ id: 'ui1', word: 'zebra', box: 1, due: '2026-01-01', reps: 0, lapses: 0, learned: false, fsrs: null, lastReview: null, created: '2026-01-01T00:00:00.000Z', updated: '2026-01-01T00:00:00.000Z', history: [], context: '', definition: '' }));
     await signIn(A, 'register');
-    check('register works and shows the account', (await A.textContent('#acc-who')) === 'ui@example.com');
+    check('register works and shows the account', (await A.textContent('#acc-who')) === 'ui@example.com' && (await A.textContent('#acc-avatar')) === 'U');
     await signIn(B, 'login');
     await B.evaluate(() => document.querySelector('.tabs button[data-tab=notebook]').click());
     await B.waitForFunction(() => document.getElementById('tab-notebook').innerText.includes('1 card'), null, { timeout: 10000 }).catch(async (e) => { console.log(await B.evaluate(async () => JSON.stringify({ n: (await Store.getEntries()).length, st: document.getElementById('acc-status').textContent, last: document.getElementById('acc-last').textContent, nb: document.getElementById('tab-notebook').innerText.slice(0, 200) }))); throw e; });

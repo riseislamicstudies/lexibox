@@ -74,3 +74,7 @@ Developed by Hosein Sheibah - https://sheibah.ir
 ## Account and sync (optional)
 
 See `server/README.md` for the server (PHP + MySQL, cPanel friendly). In the app: Settings → Account and sync.
+
+## Libraries
+
+Several dictionaries and several books can be kept on the device. Switch dictionaries from the title in the top bar; books are in the Library (each keeps its own reading place and progress).

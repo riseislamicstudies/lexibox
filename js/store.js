@@ -28,6 +28,8 @@
     return backendPromise;
   }
 
+  function dk(base, id) { return !id || id === 'main' ? base : base + ':' + id; }
+
   var track = null;    // {dirty: Map(id -> version), tomb: Map(id -> time), ver}
 
   function persistTrack() {
@@ -75,17 +77,28 @@
     getKV: function (k) { return call('get', 'kv', k); },
     setKV: function (k, v) { return call('put', 'kv', v, k); },
 
-    // The dictionary file (a Blob) and its parsed index are stored separately.
-    getDictRecord: function () { return call('get', 'blobs', 'dict'); },
-    putDictRecord: function (rec) { return call('put', 'blobs', rec, 'dict'); },
-    getDictIndex: function () { return call('get', 'blobs', 'dictIndex'); },
-    putDictIndex: function (idx) { return call('put', 'blobs', idx, 'dictIndex'); },
+    /*
+     * Dictionaries (several can be kept). A dictionary file (a Blob) and its parsed index are stored
+     * separately. The id "main" (or none) uses the original keys, so older installs need no migration.
+     */
+    getDictRecord: function (id) { return call('get', 'blobs', dk('dict', id)); },
+    putDictRecord: function (rec, id) { return call('put', 'blobs', rec, dk('dict', id)); },
+    getDictIndex: function (id) { return call('get', 'blobs', dk('dictIndex', id)); },
+    putDictIndex: function (idx, id) { return call('put', 'blobs', idx, dk('dictIndex', id)); },
 
     // Resource files (.mdd): the blobs and their parsed indexes (a map from file signature to index).
-    getMedia: function () { return call('get', 'blobs', 'media'); },
-    putMedia: function (list) { return call('put', 'blobs', list, 'media'); },
-    getMediaIndex: function () { return call('get', 'blobs', 'mediaIndex'); },
-    putMediaIndex: function (map) { return call('put', 'blobs', map, 'mediaIndex'); },
+    getMedia: function (id) { return call('get', 'blobs', dk('media', id)); },
+    putMedia: function (list, id) { return call('put', 'blobs', list, dk('media', id)); },
+    getMediaIndex: function (id) { return call('get', 'blobs', dk('mediaIndex', id)); },
+    putMediaIndex: function (map, id) { return call('put', 'blobs', map, dk('mediaIndex', id)); },
+    deleteDictionary: function (id) {
+      return Promise.all(['dict', 'dictIndex', 'media', 'mediaIndex'].map(function (b) { return call('delete', 'blobs', dk(b, id)); }));
+    },
+
+    // Books of the reading library: the parsed book (blob store, so it never goes to SQLite).
+    getBook: function (id) { return call('get', 'blobs', 'book:' + id); },
+    putBook: function (id, doc) { return call('put', 'blobs', doc, 'book:' + id); },
+    deleteBook: function (id) { return call('delete', 'blobs', 'book:' + id); },
 
     clearAll: function () { track = null; return Promise.all([call('clear', 'entries'), call('clear', 'kv')]); },
 

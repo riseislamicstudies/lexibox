@@ -544,7 +544,7 @@
   root.Reader = {
     init: init, load: load, close: close, relayout: relayout,
     showSheet: showSheet, hideSheet: hideSheet, openDrawer: openDrawer, closeDrawer: closeDrawer,
-    isOpen: function () { return !!S.doc; }, getPos: getPos, setPrefs: setPrefs, prefs: function () { return S.prefs; },
+    isOpen: function () { return !!S.doc; }, getPos: getPos, getProgress: function () { return S.doc && S.pages ? progress() : 0; }, setPrefs: setPrefs, prefs: function () { return S.prefs; },
     _state: S, _internals: { sentenceBounds: sentenceBounds }
   };
 })(window);

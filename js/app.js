@@ -18,6 +18,7 @@
   }
 
   var state = {
+    dicts: [], dictId: null, books: [], bookId: null,
     tab: 'lookup',
     dict: null, dictRec: null,
     settings: L.normalizeSettings({}),
@@ -121,6 +122,9 @@
     state.dict = dict;
     state.dictRec = rec;
     $('dict-title').textContent = dictName();
+    var le = libEntry(state.dictId);
+    if (le && le.title !== dictName()) { le.title = dictName(); saveLib(); }
+    renderDictLists();
     $('q').disabled = false;
     $('empty-state').hidden = true;
     $('lookup-hint').hidden = false;
@@ -145,40 +149,129 @@
     return function (frac, label) { showProgress(title, (label || '') + ' - this happens only once.', frac); };
   }
 
-  // Parses a blob, stores the file and its index on the device, and starts using it.
+  /* ---- the library of dictionaries ---- */
+
+  function newId() {
+    try { if (window.crypto && crypto.randomUUID) return crypto.randomUUID().slice(0, 8); } catch (e) { /* fall through */ }
+    return Math.random().toString(36).slice(2, 10);
+  }
+  function libEntry(id) { for (var i = 0; i < state.dicts.length; i++) if (state.dicts[i].id === id) return state.dicts[i]; return null; }
+  function saveLib() {
+    return Promise.all([Store.setKV('dicts', state.dicts), Store.setKV('dictActive', state.dictId)]).catch(function () { /* not fatal */ });
+  }
+  function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(n > 10485760 ? 0 : 1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+
+  // Parses a blob, stores the file and its index on the device, adds it to the library and starts using it.
+  // Returns {existing: true} when the same file was already in the library (it is just switched to).
   async function installDictionary(blob, info) {
+    var sig = [info.source, info.bundledVersion || '', info.name, blob.size, info.lastModified || 0].join('|');
+    var have = state.dicts.filter(function (d) { return d.sig === sig; })[0];
+    if (have && !info.force) { await activateDictionary(have.id); return { existing: true }; }
     showProgress('Preparing dictionary', 'Starting...', 0);
     try {
       var dict = await MD.open(blob, { onProgress: progressCb('Preparing dictionary') });
       if (dict.meta.isMdd) throw new Error('That is a resource (.mdd) file. Choose it together with the .mdx file, or use "Add media files".');
-      var rec = {
-        name: info.name, size: blob.size, source: info.source, bundledVersion: info.bundledVersion || null,
-        sig: [info.source, info.bundledVersion || '', info.name, blob.size, info.lastModified || 0].join('|'), blob: blob
-      };
+      var id = info.id || (have && have.id) || newId();
+      var rec = { name: info.name, size: blob.size, source: info.source, bundledVersion: info.bundledVersion || null, sig: sig, blob: blob };
       try {
-        await Store.putDictRecord(rec);
-        await Store.putDictIndex({ sig: rec.sig, data: dict.exportIndex() });
+        await Store.putDictRecord(rec, id);
+        await Store.putDictIndex({ sig: rec.sig, data: dict.exportIndex() }, id);
       } catch (e) {
         toast('The dictionary works now but could not be saved on this device (storage full?).', 6000, true);
       }
+      var entry = { id: id, name: info.name, title: dict.meta.title || '', size: blob.size, source: info.source, sig: sig, added: new Date().toISOString() };
+      var at = state.dicts.map(function (d) { return d.id; }).indexOf(id);
+      if (at >= 0) state.dicts[at] = entry; else state.dicts.push(entry);
+      state.dictId = id;
+      await saveLib();
       useDictionary(dict, rec);
+      return { existing: false };
     } finally { hideProgress(); }
   }
 
   async function openStoredDictionary(rec) {
     var dict = null;
     try {
-      var idx = await Store.getDictIndex();
+      var idx = await Store.getDictIndex(state.dictId);
       if (idx && idx.sig === rec.sig) dict = MD.fromIndex(rec.blob, idx.data);
     } catch (e) { dict = null; }
     if (!dict) {
       showProgress('Preparing dictionary', 'Starting...', 0);
       try {
         dict = await MD.open(rec.blob, { onProgress: progressCb('Preparing dictionary') });
-        try { await Store.putDictIndex({ sig: rec.sig, data: dict.exportIndex() }); } catch (e) { /* not fatal */ }
+        try { await Store.putDictIndex({ sig: rec.sig, data: dict.exportIndex() }, state.dictId); } catch (e) { /* not fatal */ }
       } finally { hideProgress(); }
     }
     useDictionary(dict, rec);
+  }
+
+  // Switch to another dictionary of the library.
+  async function activateDictionary(id) {
+    if (id === state.dictId && state.dict) return;
+    var rec = null;
+    try { rec = await Store.getDictRecord(id); } catch (e) { rec = null; }
+    if (!rec) {
+      state.dicts = state.dicts.filter(function (d) { return d.id !== id; });
+      await saveLib(); renderDictLists();
+      toast('That dictionary file is no longer on this device. It was removed from the list.', 5000, true);
+      return;
+    }
+    state.dictId = id;
+    try {
+      await openStoredDictionary(rec);
+      await loadStoredMedia();
+    } catch (e) { toast('Could not open this dictionary: ' + (e && e.message ? e.message : e), 6000, true); return; }
+    await saveLib();
+    renderSettings();
+    refreshEntry();
+  }
+
+  async function removeDictionary(id) {
+    var e = libEntry(id);
+    if (!e || !window.confirm('Remove “' + (e.title || e.name) + '” from this device? Your notebook is not affected.')) return;
+    try { await Store.deleteDictionary(id); } catch (err) { /* not fatal */ }
+    state.dicts = state.dicts.filter(function (d) { return d.id !== id; });
+    if (id === state.dictId) {
+      state.dictId = null;
+      if (state.dicts.length) { await saveLib(); await activateDictionary(state.dicts[0].id); }
+      else { await saveLib(); await setMedia([], []); setNoDict('Choose a dictionary file to get started.'); }
+    } else await saveLib();
+    renderDictLists();
+    renderSettings();
+  }
+
+  // The list is drawn in two places: the quick picker and Settings.
+  function renderDictLists() {
+    ['dict-pick-list', 'dict-list'].forEach(function (lid) {
+      var ul = $(lid);
+      if (!ul) return;
+      ul.textContent = '';
+      state.dicts.forEach(function (d) {
+        var on = d.id === state.dictId;
+        var li = el('li', 'lib-row' + (on ? ' on' : ''));
+        var b = el('button', 'lib-main');
+        b.type = 'button';
+        b.appendChild(el('span', 'lib-dot', on ? '✓' : ''));
+        var t = el('span', 'lib-text');
+        t.appendChild(el('span', 'lib-name', d.title || d.name));
+        t.appendChild(el('span', 'lib-sub', d.name + ' · ' + fmtSize(d.size)));
+        b.appendChild(t);
+        b.addEventListener('click', function () {
+          if ($('dict-dialog').open) $('dict-dialog').close();
+          activateDictionary(d.id);
+        });
+        li.appendChild(b);
+        if (lid === 'dict-list') {
+          var x = el('button', 'lib-x', '×');
+          x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + (d.title || d.name));
+          x.addEventListener('click', function () { removeDictionary(d.id); });
+          li.appendChild(x);
+        }
+        ul.appendChild(li);
+      });
+    });
+    var t = $('dict-title');
+    t.disabled = state.dicts.length === 0;
   }
 
   async function fetchBundled() {
@@ -199,7 +292,7 @@
   // Parses (or reloads the saved index of) every record and returns the .mdd dictionaries.
   async function openMediaRecs(recs) {
     var saved = {};
-    try { saved = (await Store.getMediaIndex()) || {}; } catch (e) { saved = {}; }
+    try { saved = (await Store.getMediaIndex(state.dictId)) || {}; } catch (e) { saved = {}; }
     var fresh = {}, dicts = [], dirty = false;
     for (var i = 0; i < recs.length; i++) {
       var rec = recs[i], d = null;
@@ -213,7 +306,7 @@
       fresh[rec.sig] = d.exportIndex();
       dicts.push(d);
     }
-    if (dirty || Object.keys(saved).length !== recs.length) { try { await Store.putMediaIndex(fresh); } catch (e) { /* not fatal */ } }
+    if (dirty || Object.keys(saved).length !== recs.length) { try { await Store.putMediaIndex(fresh, state.dictId); } catch (e) { /* not fatal */ } }
     return dicts;
   }
 
@@ -226,7 +319,7 @@
 
   async function loadStoredMedia() {
     var recs = [];
-    try { recs = (await Store.getMedia()) || []; } catch (e) { recs = []; }
+    try { recs = (await Store.getMedia(state.dictId)) || []; } catch (e) { recs = []; }
     if (!recs.length) { await setMedia([], []); return; }
     try { await setMedia(recs, await openMediaRecs(recs)); }
     catch (e) { toast('Media files could not be opened: ' + (e && e.message ? e.message : e), 6000, true); await setMedia([], []); }
@@ -238,19 +331,19 @@
     var keep = replace ? [] : state.media.filter(function (r) { return !recs.some(function (n) { return n.name === r.name; }); });
     var all = keep.concat(recs);
     var dicts = await openMediaRecs(all);            // also checks that they are .mdd files
-    try { await Store.putMedia(all); } catch (e) { toast('The media files work now but could not be saved on this device.', 6000, true); }
+    try { await Store.putMedia(all, state.dictId); } catch (e) { toast('The media files work now but could not be saved on this device.', 6000, true); }
     await setMedia(all, dicts);
   }
 
   async function clearMedia() {
-    try { await Store.putMedia([]); await Store.putMediaIndex({}); } catch (e) { /* not fatal */ }
+    try { await Store.putMedia([], state.dictId); await Store.putMediaIndex({}, state.dictId); } catch (e) { /* not fatal */ }
     await setMedia([], []);
   }
 
   async function installBundled() {
     var blob = await fetchBundled();
     await installDictionary(blob, {
-      name: CONFIG.BUNDLED_DICT.split('/').pop(), source: 'bundled', bundledVersion: CONFIG.BUNDLED_DICT_VERSION
+      name: CONFIG.BUNDLED_DICT.split('/').pop(), source: 'bundled', bundledVersion: CONFIG.BUNDLED_DICT_VERSION, id: 'main', force: true
     });
     var list = CONFIG.BUNDLED_MEDIA || [], files = [];
     try {
@@ -264,11 +357,24 @@
   }
 
   async function loadDictionary() {
-    var rec = null;
-    try { rec = await Store.getDictRecord(); } catch (e) { rec = null; }
+    var lib = null, rec = null;
+    try { lib = await Store.getKV('dicts'); } catch (e) { lib = null; }
+    if (!Array.isArray(lib)) {                       // first start with the library: adopt the single dictionary of older versions
+      lib = [];
+      try {
+        var old = await Store.getDictRecord('main');
+        if (old) lib.push({ id: 'main', name: old.name, title: '', size: old.size, source: old.source, sig: old.sig, added: new Date().toISOString() });
+      } catch (e) { /* none */ }
+    }
+    state.dicts = lib;
+    var active = null;
+    try { active = await Store.getKV('dictActive'); } catch (e) { active = null; }
+    if (!libEntry(active)) active = lib.length ? lib[0].id : null;
+    state.dictId = active;
+    if (active) { try { rec = await Store.getDictRecord(active); } catch (e) { rec = null; } }
     var stale = rec && rec.source === 'bundled' && CONFIG.BUNDLED_DICT && rec.bundledVersion !== CONFIG.BUNDLED_DICT_VERSION;
     try {
-      if ((!rec || stale) && CONFIG.BUNDLED_DICT) {
+      if ((!lib.length || stale) && CONFIG.BUNDLED_DICT) {
         showProgress('Downloading dictionary', 'Only needed the first time.', null);
         try { await installBundled(); return; }
         catch (e) {
@@ -276,7 +382,8 @@
           if (!rec) throw e;          // offline with an older copy: keep using it
         }
       }
-      if (rec) { await openStoredDictionary(rec); await loadStoredMedia(); return; }
+      if (rec) { await openStoredDictionary(rec); await loadStoredMedia(); renderDictLists(); return; }
+      renderDictLists();
       setNoDict(CONFIG.BUNDLED_DICT ? '' : 'Choose a dictionary file to get started.');
     } catch (e) {
       hideProgress();
@@ -293,14 +400,15 @@
     if (mdx.length > 1) { toast('Choose one .mdx file at a time (you can select several .mdd files with it).', 6000, true); return; }
     function asMedia(list) { return list.map(function (f) { return { blob: f, name: f.name, lastModified: f.lastModified }; }); }
     if (mdx.length) {
+      var res = null;
       try {
-        await installDictionary(mdx[0], { name: mdx[0].name, source: 'custom', lastModified: mdx[0].lastModified });
+        res = await installDictionary(mdx[0], { name: mdx[0].name, source: 'custom', lastModified: mdx[0].lastModified });
       } catch (e) {
         toast('Could not open this file: ' + (e && e.message ? e.message : e), 7000, true);
         return;
       }
       try {
-        if (mdds.length) await installMedia(asMedia(mdds), true); else await clearMedia();
+        if (mdds.length) await installMedia(asMedia(mdds), true); else if (!res || !res.existing) await clearMedia();
       } catch (e) { toast('The dictionary is ready, but a media file could not be used: ' + (e && e.message ? e.message : e), 7000, true); await clearMedia(); }
       toast('Dictionary ready: ' + dictName() + (state.media.length ? ' with ' + state.media.length + ' media file' + (state.media.length > 1 ? 's' : '') : ''));
       showTab('lookup');
@@ -810,11 +918,19 @@
 
   /* ================================================================ settings */
 
+  function markModes(root, mode) {
+    Array.prototype.forEach.call(root.querySelectorAll('.mode'), function (b) {
+      var on = b.getAttribute('data-mode') === mode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+  }
+
   function renderSettings() {
     var s = state.settings;
     $('set-intervals').value = s.intervals.join(', ');
     $('set-limit').value = s.sessionLimit;
-    $('set-scheduler').value = s.scheduler;
+    markModes(document, s.scheduler);
     $('set-retention').value = Math.round(s.retention * 100);
     $('set-retention-wrap').hidden = s.scheduler !== 'fsrs';
     $('set-ctx-front').checked = s.contextOnFront;
@@ -864,25 +980,73 @@
     $('acc-in').hidden = !a;
     if (a) {
       $('acc-who').textContent = a.email;
-      $('acc-srv').textContent = a.server;
+      $('acc-avatar').textContent = (a.email.charAt(0) || '?').toUpperCase();
       $('acc-last').textContent = fmtTime(a.lastSync);
-      var msg = { syncing: 'Syncing…', idle: 'Up to date.', error: 'Could not sync: ' + sync.error + ' It will retry later.' }[sync.status] || '';
-      $('acc-status').textContent = msg;
+      var st = $('acc-status');
+      var msg = { syncing: 'Syncing…', idle: 'Synced', error: 'Could not sync: ' + sync.error }[sync.status] || '';
+      st.textContent = msg;
+      st.className = 'acc-status ' + (sync.status || '');
       $('acc-sync').disabled = sync.status === 'syncing';
     }
+    renderPromo();
+  }
+
+  // The invitation on the home page: only while signed out, and only until it was dismissed.
+  var promoDismissed = true;
+  function renderPromo() {
+    $('acc-promo').hidden = !sync || !!sync.account() || promoDismissed;
+  }
+
+  var accMode = 'in';
+  function setAccMode(m) {
+    accMode = m;
+    $('acc-tab-in').classList.toggle('on', m === 'in');
+    $('acc-tab-up').classList.toggle('on', m === 'up');
+    $('acc-tab-in').setAttribute('aria-selected', m === 'in');
+    $('acc-tab-up').setAttribute('aria-selected', m === 'up');
+    $('acc-submit').textContent = m === 'in' ? 'Sign in' : 'Create account';
+    $('acc-pass').setAttribute('autocomplete', m === 'in' ? 'current-password' : 'new-password');
+    $('acc-pass-hint').hidden = m === 'in';
+    $('acc-err').hidden = true;
+  }
+  function openAccountDialog(mode) {
+    setAccMode(mode || 'in');
+    $('acc-pass').value = '';
+    $('acc-pass').type = 'password';
+    $('acc-show').textContent = 'Show';
+    if (!$('acc-dialog').open) $('acc-dialog').showModal();
+  }
+
+  async function submitAccount(ev) {
+    ev.preventDefault();
+    var btn = $('acc-submit'), err = $('acc-err');
+    err.hidden = true;
+    btn.disabled = true;
+    btn.textContent = accMode === 'in' ? 'Signing in…' : 'Creating…';
+    try {
+      var f = accMode === 'in' ? sync.login : sync.register;
+      await f($('acc-email').value, $('acc-pass').value, deviceName());
+      $('acc-pass').value = '';
+      $('acc-dialog').close();
+      toast(accMode === 'in' ? 'Signed in. Your notebook is syncing.' : 'Account created. Your cards are being uploaded.');
+    } catch (e) {
+      err.textContent = e.message;
+      err.hidden = false;
+    }
+    btn.disabled = false;
+    btn.textContent = accMode === 'in' ? 'Sign in' : 'Create account';
+    renderAccount();
   }
 
   async function accountAction(fn, busy, done) {
-    var btns = ['acc-login', 'acc-register', 'acc-sync', 'acc-logout', 'acc-delete'].map($);
+    var btns = ['acc-sync', 'acc-logout', 'acc-delete'].map($);
     btns.forEach(function (b) { b.disabled = true; });
     toast(busy, 60000);
-    try { await fn(); $('acc-pass').value = ''; toast(done); }
+    try { await fn(); toast(done); }
     catch (e) { toast(e.message, 6000, true); }
     btns.forEach(function (b) { b.disabled = false; });
     renderAccount();
   }
-
-  function serverAddr() { return $('acc-server').value.trim() || window.LEXIBOX_SERVER || ''; }
 
   function deviceName() {
     var ua = navigator.userAgent || '';
@@ -891,6 +1055,10 @@
 
   async function initSync() {
     sync = Sync.create({ Store: Store, Leitner: L, boxes: function () { return state.settings.intervals.length; }, fetch: function (u, o) { return fetch(u, o); } });
+    // the server is part of the app: accounts always use LEXIBOX_SERVER (js/config.js)
+    var login = sync.login, register = sync.register;
+    sync.login = function (e, p, d) { return login(window.LEXIBOX_SERVER || '', e, p, d); };
+    sync.register = function (e, p, d) { return register(window.LEXIBOX_SERVER || '', e, p, d); };
     sync.onStatus = renderAccount;
     sync.onApplied = async function () {
       state.entries = await Store.getEntries();
@@ -899,18 +1067,28 @@
       if (state.tab === 'review' && !state.session) renderReview();
     };
     Store.changes.onChange = function () { sync.schedule(); };
+    try { promoDismissed = !!(await Store.getKV('promoDismissed')); } catch (e) { promoDismissed = false; }
     try { await sync.load(); } catch (e) { /* stays signed out */ }
     renderAccount();
     var kick = function () { if (sync.account() && navigator.onLine !== false) sync.syncNow().catch(function () { /* shown in the status */ }); };
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') kick(); });
     window.addEventListener('online', kick);
     kick();
-    $('acc-login').addEventListener('click', function () {
-      accountAction(function () { return sync.login(serverAddr(), $('acc-email').value, $('acc-pass').value, deviceName()); }, 'Signing in…', 'Signed in and synced.');
+    $('acc-open').addEventListener('click', function () { openAccountDialog('in'); });
+    $('promo-go').addEventListener('click', function () { openAccountDialog('in'); });
+    $('promo-x').addEventListener('click', function () {
+      promoDismissed = true; renderPromo();
+      Store.setKV('promoDismissed', true).catch(function () { /* not fatal */ });
     });
-    $('acc-register').addEventListener('click', function () {
-      accountAction(function () { return sync.register(serverAddr(), $('acc-email').value, $('acc-pass').value, deviceName()); }, 'Creating the account…', 'Account created. Your cards are uploaded.');
+    $('acc-tab-in').addEventListener('click', function () { setAccMode('in'); });
+    $('acc-tab-up').addEventListener('click', function () { setAccMode('up'); });
+    $('acc-show').addEventListener('click', function () {
+      var hide = $('acc-pass').type === 'text';
+      $('acc-pass').type = hide ? 'password' : 'text';
+      this.textContent = hide ? 'Show' : 'Hide';
     });
+    $('acc-cancel').addEventListener('click', function () { $('acc-dialog').close(); });
+    $('acc-form').addEventListener('submit', submitAccount);
     $('acc-sync').addEventListener('click', function () { accountAction(function () { return sync.syncNow(); }, 'Syncing…', 'Synced.'); });
     $('acc-logout').addEventListener('click', function () {
       if (!window.confirm('Sign out on this device? Your cards stay here; they just stop syncing.')) return;
@@ -926,7 +1104,12 @@
   async function wipeData() {
     if (!window.confirm('Delete ALL cards and settings from this device (and sign out)? Download a backup first if you may need them. The dictionary is kept.')) return;
     if (sync && sync.account()) { try { await sync.logout(); } catch (e) { /* signed out locally anyway */ } renderAccount(); }
+    for (var bi = 0; bi < state.books.length; bi++) { try { await Store.deleteBook(state.books[bi].id); } catch (e) { /* ignore */ } }
+    state.books = []; state.bookId = null;
+    if (state.doc) { Reader.close(); state.doc = null; syncReading(); }
     await Store.clearAll();
+    await saveLib();             // the dictionaries stay on the device, so they stay in the list
+    renderLibrary();
     state.entries = [];
     state.settings = L.normalizeSettings({});
     state.lastBackup = null;
@@ -948,6 +1131,9 @@
     $('q').addEventListener('input', function () { clearTimeout(suggestTimer); suggestTimer = setTimeout(updateSuggestions, 60); });
     $('q').addEventListener('focus', function () { if ($('q').value.trim()) updateSuggestions(); });
     $('file-dict-empty').addEventListener('change', function () { chooseDictionaryFile(this); });
+    $('file-dict-pick').addEventListener('change', function () { if ($('dict-dialog').open) $('dict-dialog').close(); chooseDictionaryFile(this); });
+    $('dict-title').addEventListener('click', function () { renderDictLists(); $('dict-dialog').showModal(); });
+    $('dict-pick-close').addEventListener('click', function () { $('dict-dialog').close(); });
 
     // pronunciation buttons from the .mdd: play instead of picking the paragraph
     $('entry-view').addEventListener('click', function (e) {
@@ -1042,7 +1228,9 @@
       this.value = iv.join(', ');
       saveSettings({ intervals: iv });
     });
-    $('set-scheduler').addEventListener('change', function () { saveSettings({ scheduler: this.value }); renderSettings(); });
+    Array.prototype.forEach.call(document.querySelectorAll('#tab-settings .mode'), function (b) {
+      b.addEventListener('click', function () { saveSettings({ scheduler: b.getAttribute('data-mode') }); renderSettings(); });
+    });
     $('set-retention').addEventListener('change', function () {
       saveSettings({ retention: (parseInt(this.value, 10) || 90) / 100 }); renderSettings();
     });
@@ -1065,30 +1253,30 @@
 
   /* ================================================================ intro tutorial */
 
+  var MODE_CARDS =
+    '<div class="modes" role="radiogroup" aria-label="Review method">' +
+    '<button type="button" class="mode" role="radio" data-mode="leitner"><span class="mode-t">Boxes <em>Default</em></span><span class="mode-d">Simple and predictable. Remember a card and it moves up a box.</span></button>' +
+    '<button type="button" class="mode" role="radio" data-mode="fsrs"><span class="mode-t">Smart (FSRS)</span><span class="mode-d">Adapts to each card from how well you remember it. Usually fewer reviews.</span></button>' +
+    '</div>';
+
   var TOUR = [
     { title: 'Welcome', html:
-      '<p>Look up words in your own MDict dictionary, keep the ones you want to learn, and review them with Leitner boxes.</p>' +
-      '<p>Everything stays on this phone, and it works offline.</p>' },
+      '<p><b>Look up</b> words in your own dictionary, <b>save</b> the ones you want to learn, and <b>review</b> them at the right time.</p>' +
+      '<p>Everything stays on your phone and works <b>offline</b>.</p>' },
     { title: 'Look up a word', html:
-      '<p>Type in the search box, then tap a suggestion or press <b>Go</b>.</p>' +
-      '<p>Word forms such as <i>ran</i> or <i>running</i> find their base word. Tap a linked word inside a definition to jump to it.</p>' +
-      '<p>In any other app, select a word, tap <b>Share</b> and choose Dictionary Notebook (once the app is installed).</p>' },
-    { title: 'Read anything', html:
-      '<p>Tap <b>Open or paste text</b> to read an EPUB, DOCX, Markdown, HTML or plain text file, or text you pasted. Longer text shared from another app opens here too.</p>' +
-      '<p>Swipe sideways or tap the page edges to turn pages. <b>Tap a word</b> to open its definition from the bottom; drag the handle to resize the panel, or press Hide.</p>' +
-      '<p>Swipe down to show the search box. The sentence around the word is filled in as the context of the card you add.</p>' },
-    { title: 'Pick what to remember', html:
-      '<p>Tap a paragraph of the definition to highlight it. <b>+ ¶</b> adds the next paragraph, <b>− ¶</b> takes one back.</p>' +
-      '<div class="tour-entry"><div class="picked">1. to move quickly on foot</div><div class="picked">2. to manage or operate a business</div><div>3. to flow, as water does</div></div>' +
-      '<div class="tour-mock"><span class="grow">2 paragraphs selected</span><span class="b">− ¶</span><span class="b">+ ¶</span><span class="b p">Add</span></div>' +
-      '<p>Prefer your own words? Long-press to select any text. Tap <b>Add</b>, then paste the sentence where you met the word as its context.</p>' },
-    { title: 'Review with boxes', html:
-      '<p>New cards start in box 1 and are due today. <b>Remembered</b> moves a card up a box, so it returns after a longer gap. <b>Forgot</b> sends it back to box 1.</p>' +
-      '<div class="boxes"><div class="box"><b>1</b><span>1 day</span></div><div class="box"><b>2</b><span>2 days</span></div><div class="box"><b>3</b><span>4 days</span></div><div class="box"><b>4</b><span>8 days</span></div><div class="box"><b>5</b><span>16 days</span></div></div>' +
-      '<p>The red number on <b>Review</b> shows how many cards are due. You can change the gaps in Settings.</p>' },
-    { title: 'Keep your notebook safe', html:
-      '<p>Your notebook is stored only in this browser. In <b>Notebook</b>, download a JSON backup now and then, or an Anki file to import into AnkiDroid.</p>' +
-      '<p>In <b>Settings</b> you can switch to a dictionary file (.mdx) from your phone, and reopen this tutorial.</p>' +
+      '<p><b>Type</b> in the search box, or <b>tap any word</b> while reading.</p>' +
+      '<p>Forms like <i>ran</i> or <i>running</i> find their base word. In other apps, <b>select a word</b> and choose Dictionary Notebook.</p>' },
+    { title: 'Read your books', html:
+      '<p>Open an <b>EPUB, DOCX, Markdown, HTML</b> or text file, or <b>paste</b> text.</p>' +
+      '<p>Every book is kept in your <b>Library</b> with your <b>place saved</b>. Swipe or tap the page edges to turn pages.</p>' },
+    { title: 'Save what matters', html:
+      '<p>Tap a paragraph of the definition to <b>pick</b> it. <b>+ ¶</b> adds the next paragraph.</p>' +
+      '<div class="tour-entry"><div class="picked">1. to move quickly on foot</div><div class="picked">2. to manage a business</div><div>3. to flow, as water does</div></div>' +
+      '<p>Tap <b>Add</b>. The sentence you were reading becomes the card’s <b>context</b>.</p>' },
+    { title: 'How do you want to review?', modes: true, html:
+      '<p>Pick one now. You can <b>change it any time</b> in Settings.</p>' + MODE_CARDS },
+    { title: 'Keep it safe', html:
+      '<p>Your notebook lives on this device. Download a <b>backup</b> now and then, or <b>sign in</b> to sync it between devices.</p>' +
       '<p class="tour-credit">Developed by Hosein Sheibah · <a href="https://sheibah.ir" target="_blank" rel="noopener">Sheibah.ir</a></p>' }
   ];
   var tourStep = 0;
@@ -1097,6 +1285,13 @@
     var last = tourStep === TOUR.length - 1;
     $('tour-title').textContent = TOUR[tourStep].title;
     $('tour-body').innerHTML = TOUR[tourStep].html;   // static text defined above
+    if (TOUR[tourStep].modes) {
+      var box = $('tour-body');
+      markModes(box, state.settings.scheduler);
+      Array.prototype.forEach.call(box.querySelectorAll('.mode'), function (b) {
+        b.addEventListener('click', function () { saveSettings({ scheduler: b.getAttribute('data-mode') }); markModes(box, b.getAttribute('data-mode')); });
+      });
+    }
     $('tour-dots').innerHTML = TOUR.map(function (_, i) { return '<i' + (i === tourStep ? ' class="on"' : '') + '></i>'; }).join('');
     $('tour-back').hidden = tourStep === 0;
     $('tour-skip').textContent = last ? 'Not now' : 'Skip';
@@ -1133,15 +1328,128 @@
     if (tb) document.documentElement.style.setProperty('--topbar-h', tb.offsetHeight + 'px');
   }
 
-  async function startReading(doc, pos) {
+  /* ---- the reading library: every book keeps its own place ---- */
+
+  function bookEntry(id) { for (var i = 0; i < state.books.length; i++) if (state.books[i].id === id) return state.books[i]; return null; }
+  function saveBooks() {
+    return Promise.all([Store.setKV('books', state.books), Store.setKV('bookActive', state.bookId)]).catch(function () { /* not fatal */ });
+  }
+
+  // opts.sig tells "the same book again" (file name, size, date); opts.transient: not kept in the library (the demo).
+  async function startReading(doc, pos, opts) {
+    opts = opts || {};
     state.doc = doc;
     state.context = '';
-    try {
-      await Store.setKV('doc', doc);
-      await Store.setKV('docPos', pos || { s: 0, b: 0 });
-    } catch (e) { toast('The book could not be saved for next time: ' + e.message, 5000, true); }
+    if (opts.transient) {
+      state.bookId = null;
+      await saveBooks();
+    } else {
+      var sig = [doc.title, doc.total, opts.sig || ''].join('|');
+      var b = state.books.filter(function (x) { return x.sig === sig; })[0];
+      try {
+        if (!b) {
+          b = { id: newId(), sig: sig, title: doc.title || 'Untitled', added: new Date().toISOString(), progress: 0, pos: { s: 0, b: 0 } };
+          await Store.putBook(b.id, doc);
+          state.books.push(b);
+        }
+        if (!pos) pos = b.pos;
+        b.opened = new Date().toISOString();
+        state.bookId = b.id;
+        await saveBooks();
+      } catch (e) { toast('The book could not be saved for next time: ' + e.message, 5000, true); }
+    }
     showTab('lookup');
     Reader.load(doc, pos);
+    renderLibrary();
+  }
+
+  async function openBook(id) {
+    var b = bookEntry(id);
+    if (!b) return;
+    var doc = null;
+    try { doc = await Store.getBook(id); } catch (e) { doc = null; }
+    if (!doc) {
+      state.books = state.books.filter(function (x) { return x.id !== id; });
+      await saveBooks(); renderLibrary();
+      toast('That book is no longer stored on this device. It was removed from the list.', 5000, true);
+      return;
+    }
+    if (coach.on) coachStop();
+    await startReading(doc, b.pos, { sig: b.sig.split('|').slice(2).join('|') });
+  }
+
+  async function removeBook(id) {
+    var b = bookEntry(id);
+    if (!b || !window.confirm('Remove “' + b.title + '” from your library? Its reading place is forgotten.')) return;
+    try { await Store.deleteBook(id); } catch (e) { /* not fatal */ }
+    state.books = state.books.filter(function (x) { return x.id !== id; });
+    if (state.bookId === id) { Reader.close(); state.doc = null; state.bookId = null; syncReading(); }
+    await saveBooks();
+    renderLibrary();
+  }
+
+  function recordPosition(pos) {
+    var b = bookEntry(state.bookId);
+    if (!b) return;
+    b.pos = pos;
+    b.progress = Reader.getProgress();
+    saveBooks();
+    renderLibrary();
+  }
+
+  function renderLibrary() {
+    var ul = $('lib-list');
+    if (!ul) return;
+    ul.textContent = '';
+    var list = state.books.slice().sort(function (a, b) { return (b.opened || '').localeCompare(a.opened || ''); });
+    $('lib-empty').hidden = list.length > 0;
+    list.forEach(function (b) {
+      var pct = Math.round((b.progress || 0) * 100);
+      var li = el('li', 'lib-row' + (b.id === state.bookId ? ' on' : ''));
+      var btn = el('button', 'lib-main');
+      btn.type = 'button';
+      var t = el('span', 'lib-text');
+      t.appendChild(el('span', 'lib-name', b.title));
+      var bar = el('span', 'lib-bar');
+      var fill = el('i'); fill.style.width = pct + '%'; bar.appendChild(fill);
+      t.appendChild(bar);
+      t.appendChild(el('span', 'lib-sub', (pct >= 99 ? 'Finished' : pct + '% read') + (b.id === state.bookId ? ' · open now' : '')));
+      btn.appendChild(t);
+      btn.addEventListener('click', function () { if ($('library-dialog').open) $('library-dialog').close(); Reader.closeDrawer(); openBook(b.id); });
+      li.appendChild(btn);
+      var x = el('button', 'lib-x', '×');
+      x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + b.title);
+      x.addEventListener('click', function () { removeBook(b.id); });
+      li.appendChild(x);
+      ul.appendChild(li);
+    });
+    var cur = $('btn-lib');
+    if (cur) cur.querySelector('.n').textContent = state.books.length ? String(state.books.length) : '';
+  }
+
+  function openLibrary() {
+    Reader.closeDrawer();
+    renderLibrary();
+    $('library-dialog').showModal();
+  }
+
+  async function loadBooks() {
+    var list = null;
+    try { list = await Store.getKV('books'); } catch (e) { list = null; }
+    state.books = Array.isArray(list) ? list : [];
+    try {
+      var old = await Store.getKV('doc');                 // single book of older versions
+      if (old && old.sections && old.sections.length && !state.books.length) {
+        var oldPos = await Store.getKV('docPos');
+        var b = { id: newId(), sig: [old.title, old.total, ''].join('|'), title: old.title || 'Untitled', added: new Date().toISOString(), opened: new Date().toISOString(), progress: 0, pos: oldPos || { s: 0, b: 0 } };
+        await Store.putBook(b.id, old);
+        state.books.push(b);
+        await Store.setKV('bookActive', b.id);
+        await Store.setKV('books', state.books);
+      }
+      if (old) { await Store.setKV('doc', null); await Store.setKV('docPos', null); }
+    } catch (e) { /* the saved book is optional */ }
+    renderLibrary();
   }
 
   async function openDocFile(file) {
@@ -1151,7 +1459,7 @@
     try { doc = await Docs.open(file); } catch (e) { err = e; }
     hideProgress();
     if (err) { toast(err.message || 'This file could not be opened.', 6000, true); return; }
-    await startReading(doc);
+    await startReading(doc, null, { sig: [file.name, file.size, file.lastModified].join('|') });
   }
 
   function openOpenDialog() {
@@ -1165,7 +1473,7 @@
     var t = $('od-text').value;
     if (!t.trim()) return;
     $('open-dialog').close();
-    try { await startReading(Docs.fromText(t, 'Pasted text')); } catch (e) { toast(e.message, 5000, true); }
+    try { await startReading(Docs.fromText(t, 'Pasted text'), null, { sig: 'text|' + t.length + '|' + t.slice(0, 80) }); } catch (e) { toast(e.message, 5000, true); }
   }
 
   async function pasteFromClipboard() {
@@ -1179,14 +1487,16 @@
     }
   }
 
+  // Closing keeps the book and its place in the library.
   async function closeBook() {
     if (!state.doc) return;
-    if (!window.confirm('Clear “' + state.doc.title + '” from the reader? Your reading position will be forgotten.')) return;
     Reader.close();
     if (coach.on) coachStop();
     state.doc = null;
+    state.bookId = null;
     state.context = '';
-    try { await Store.setKV('doc', null); await Store.setKV('docPos', null); } catch (e) { /* not fatal */ }
+    await saveBooks();
+    renderLibrary();
     syncReading();
   }
 
@@ -1202,7 +1512,7 @@
     }
     try {
       var name = title && title.trim() && title.trim() !== flat ? title.trim() : 'Shared text';
-      await startReading(Docs.fromText(t, name));
+      await startReading(Docs.fromText(t, name), null, { sig: 'text|' + t.length + '|' + t.slice(0, 80) });
     } catch (e) { toast(e.message, 5000, true); }
   }
 
@@ -1270,10 +1580,9 @@
   }
 
   async function startDemo() {
-    if (state.doc && !window.confirm('The demo replaces the book that is open now. Continue?')) return;
     var doc = null;
     try { doc = await Docs.open(new File([DEMO_MD], 'demo.md', { type: 'text/markdown' })); } catch (e) { toast(e.message, 5000, true); return; }
-    await startReading(doc);
+    await startReading(doc, null, { transient: true });
     coach.on = true;
     coach.step = 0;
     coachShow();
@@ -1283,11 +1592,15 @@
     Reader.init({
       onWord: function (word, sentence) { lookupWord(word, sentence); coachEvent('word'); },
       onDrawer: function () { coachEvent('drawer'); },
-      onPosition: function (pos) { Store.setKV('docPos', pos).catch(function () { /* not fatal */ }); coachEvent('page', pos); },
+      onPosition: function (pos) { recordPosition(pos); coachEvent('page', pos); },
       onPrefs: function (p) { Store.setKV('readerPrefs', p).catch(function () { /* not fatal */ }); }
     });
     $('btn-open-doc').addEventListener('click', openOpenDialog);
     $('rd-btn-open').addEventListener('click', openOpenDialog);
+    $('btn-lib').addEventListener('click', openLibrary);
+    $('rd-btn-lib').addEventListener('click', openLibrary);
+    $('lib-add').addEventListener('click', function () { $('library-dialog').close(); openOpenDialog(); });
+    $('lib-close').addEventListener('click', function () { $('library-dialog').close(); });
     $('od-file').addEventListener('click', function () { $('file-doc').click(); });
     $('od-text').addEventListener('input', function () { $('od-read').disabled = !this.value.trim(); });
     $('od-read').addEventListener('click', readPasted);
@@ -1398,12 +1711,9 @@
     await loadDictionary();
     try {
       Reader.setPrefs(await Store.getKV('readerPrefs'));
-      var saved = await Store.getKV('doc');
-      if (saved && saved.sections && saved.sections.length) {
-        state.doc = saved;
-        syncReading();
-        Reader.load(saved, await Store.getKV('docPos'));
-      }
+      await loadBooks();
+      var last = await Store.getKV('bookActive');
+      if (last && bookEntry(last)) await openBook(last);
     } catch (e) { /* the saved book is optional */ }
     var params = new URLSearchParams(location.search);
     var q = params.get('q'), shared = params.get('text');
