@@ -61,6 +61,7 @@ function check(name, ok) { if (ok) { passed++; console.log('  ok   ' + name); } 
     await A.evaluate(() => { document.getElementById('acc-dialog').close(); });
     await A.click('#promo-x');
     check('the invitation can be dismissed', await A.isHidden('#acc-promo'));
+    await A.waitForFunction(async () => (await Store.getKV('promoDismissed')) === true);
     await A.reload();
     await A.waitForFunction(() => !document.getElementById('q').disabled || true);
     await A.waitForTimeout(800);
