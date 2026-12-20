@@ -541,6 +541,37 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   await page.waitForFunction((n) => document.querySelectorAll('#lib-list li').length === n - 1, before);
   check('removing a book takes it off the list', true);
   await page.click('#lib-close');
+  console.log('Keyboard and quick bar');
+  await page.keyboard.press('Alt+3');
+  check('Alt+3 opens the notebook', await page.evaluate(() => document.getElementById('tab-notebook').classList.contains('active')));
+  await page.keyboard.press('Alt+1');
+  await page.keyboard.press('Control+k');
+  check('Ctrl+K focuses the search box', await page.evaluate(() => document.activeElement.id === 'q'));
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('?');
+  check('? opens the shortcut list', await page.evaluate(() => document.getElementById('keys-dialog').open));
+  await page.keyboard.press('Escape');
+  check('Escape closes it', !(await page.evaluate(() => document.getElementById('keys-dialog').open)));
+  await page.keyboard.press('Alt+l');
+  check('Alt+L opens the library', await page.evaluate(() => document.getElementById('library-dialog').open));
+  await page.keyboard.press('Escape');
+  // the bar: same app, a small window; its cards are written by the main window
+  const bar = await context.newPage();
+  await bar.goto(base + '?bar=1');
+  await bar.waitForFunction(() => !document.getElementById('q').disabled, null, { timeout: 20000 });
+  check('the bar shows its own header and hides tabs and top bar', await bar.isVisible('#bar-head') && await bar.isHidden('.tabs') && await bar.isHidden('.topbar'));
+  check('the bar uses the dictionary chosen in the main window', (await bar.textContent('#dict-title')).includes('Test Dictionary A'));
+  await bar.fill('#q', 'run'); await bar.press('#q', 'Enter');
+  await bar.waitForSelector('#entry-view .chunk');
+  check('the bar looks words up', true);
+  await bar.click('#btn-add-word');
+  await bar.waitForSelector('#card-dialog[open]');
+  await bar.fill('#cd-word', 'barword');
+  await bar.fill('#cd-def', 'added from the bar');
+  await bar.click('#cd-save');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('barword'), null, { timeout: 10000 });
+  check('a card added in the bar arrives in the main window', (await page.evaluate(() => Store.getEntries())).some((e) => e.word === 'barword'));
+  await bar.close();
 
   fs.rmSync(fx, { recursive: true, force: true });
 

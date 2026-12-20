@@ -13,6 +13,13 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <div id="bar-head" class="bar-head" data-tauri-drag-region>
+    <span class="bar-title" data-tauri-drag-region>LexiBox</span>
+    <button id="bar-pin" type="button" class="on" aria-pressed="true" title="Keep on top">Pin</button>
+    <button id="bar-main" type="button" title="Open the main window">Open app</button>
+    <button id="bar-hide" type="button" aria-label="Hide (Esc)" title="Hide (Esc)">×</button>
+  </div>
+
   <header class="topbar">
     <span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="14" height="12" rx="2"/><path d="M7 8V6.5A1.5 1.5 0 0 1 8.5 5h11A1.5 1.5 0 0 1 21 6.5v9a1.5 1.5 0 0 1-1.5 1.5H17"/></svg></span>
     <h1>Dictionary Notebook</h1>
@@ -157,6 +164,12 @@
         <label class="check"><input id="set-dict-style" type="checkbox"> Use the dictionary’s own colours, fonts and images</label>
       </div>
 
+      <div class="panel" id="desktop-panel" hidden>
+        <h2>Quick lookup bar</h2>
+        <p class="hint">A small window that stays on top of other programs. Copy a word anywhere, press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd>, and its definition appears. Press <kbd>Esc</kbd> to hide it.</p>
+        <div class="btn-row"><button id="btn-bar" type="button" class="primary">Open the bar</button></div>
+      </div>
+
       <div class="panel" id="account-panel">
         <h2>Account</h2>
         <div id="acc-out">
@@ -178,6 +191,12 @@
             <button id="acc-delete" class="danger" type="button">Delete account…</button>
           </details>
         </div>
+      </div>
+
+      <div class="panel">
+        <h2>Keyboard</h2>
+        <p class="hint">Work faster with the keyboard. Press <kbd>?</kbd> anywhere to see the list.</p>
+        <div class="btn-row"><button id="btn-keys" type="button">Show keyboard shortcuts</button></div>
       </div>
 
       <div class="panel">
@@ -298,6 +317,31 @@
       <button id="od-cancel" type="button">Cancel</button>
       <button id="od-read" type="button" class="primary" disabled>Read</button>
     </div>
+  </dialog>
+
+  <!-- keyboard shortcuts -->
+  <dialog id="keys-dialog" aria-labelledby="keys-title">
+    <h3 id="keys-title">Keyboard shortcuts</h3>
+    <table class="keys">
+      <tr><th colspan="2">Anywhere</th></tr>
+      <tr><td><kbd>Ctrl</kbd> + <kbd>K</kbd> or <kbd>/</kbd></td><td>Search a word</td></tr>
+      <tr><td><kbd>Alt</kbd> + <kbd>1</kbd>…<kbd>4</kbd></td><td>Dictionary, Review, Notebook, Settings</td></tr>
+      <tr><td><kbd>Alt</kbd> + <kbd>O</kbd></td><td>Open or paste text</td></tr>
+      <tr><td><kbd>Alt</kbd> + <kbd>L</kbd></td><td>Library of books</td></tr>
+      <tr><td><kbd>Alt</kbd> + <kbd>D</kbd></td><td>Switch dictionary</td></tr>
+      <tr><td><kbd>Ctrl</kbd> + <kbd>Enter</kbd></td><td>Add the word to the notebook</td></tr>
+      <tr><td><kbd>?</kbd> or <kbd>F1</kbd></td><td>This list</td></tr>
+      <tr><th colspan="2">Reading</th></tr>
+      <tr><td><kbd>→</kbd> <kbd>Space</kbd> <kbd>PgDn</kbd></td><td>Next page</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>PgUp</kbd></td><td>Previous page</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Close the sheet or search</td></tr>
+      <tr><th colspan="2">Reviewing</th></tr>
+      <tr><td><kbd>Space</kbd> or <kbd>Enter</kbd></td><td>Show the answer</td></tr>
+      <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td>Forgot, Hard, Remembered, Easy (Boxes: 1 forgot, 2 remembered)</td></tr>
+      <tr class="desk"><th colspan="2">Windows app</th></tr>
+      <tr class="desk"><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd></td><td>Quick lookup bar, from any program</td></tr>
+    </table>
+    <div class="dialog-actions"><span class="spacer"></span><button id="keys-close" type="button" class="primary">Done</button></div>
   </dialog>
 
   <!-- sign in / create account -->

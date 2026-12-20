@@ -95,12 +95,114 @@ fn db_clear(s: tauri::State<'_, Db>, collection: String) -> Result<(), String> {
     db::clear(&*lock(&s)?, &collection).map_err(err)
 }
 
+/* ------------------------------------------------------------------ quick lookup bar (desktop) */
+
+/// Shows the small always-on-top lookup window (creating it the first time), or hides it when it is
+/// already in front. The bar is the same web app opened with the label "bar".
+#[cfg(desktop)]
+fn toggle_bar(app: &tauri::AppHandle) {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    if let Some(w) = app.get_webview_window("bar") {
+        if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) {
+            let _ = w.hide();
+        } else {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+        return;
+    }
+    let _ = WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("index.html".into()))
+        .title("LexiBox quick lookup")
+        .inner_size(440.0, 580.0)
+        .min_inner_size(320.0, 260.0)
+        .decorations(false)
+        .always_on_top(true)
+        .focused(true)
+        .build();
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn bar_toggle(app: tauri::AppHandle) { toggle_bar(&app); }
+#[cfg(not(desktop))]
+#[tauri::command]
+fn bar_toggle() {}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn bar_hide(app: tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("bar") { let _ = w.hide(); }
+}
+#[cfg(not(desktop))]
+#[tauri::command]
+fn bar_hide() {}
+
+/// Keeps the bar above other windows (pinned) or lets it sink behind them.
+#[cfg(desktop)]
+#[tauri::command]
+fn bar_pin(app: tauri::AppHandle, pinned: bool) {
+    if let Some(w) = app.get_webview_window("bar") { let _ = w.set_always_on_top(pinned); }
+}
+#[cfg(not(desktop))]
+#[tauri::command]
+fn bar_pin(_pinned: bool) {}
+
+/// Brings the main window to the front (from the bar).
+#[cfg(desktop)]
+#[tauri::command]
+fn show_main(app: tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+#[cfg(not(desktop))]
+#[tauri::command]
+fn show_main() {}
+
+/// The text on the clipboard: copy a word anywhere, press the shortcut, and the bar looks it up.
+#[cfg(desktop)]
+#[tauri::command]
+fn clipboard_text(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    app.clipboard().read_text().map_err(|e| e.to_string())
+}
+#[cfg(not(desktop))]
+#[tauri::command]
+fn clipboard_text() -> Result<String, String> { Err("not available".into()) }
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_fs::init());
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_clipboard_manager::init())
+        // Closing the main window ends the app, including the bar.
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { .. } = event { window.app_handle().exit(0); }
+            }
+        });
+    builder
         .setup(|app| {
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+                // Ctrl+Alt+Space opens or hides the quick lookup bar from anywhere in Windows.
+                let sc = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space);
+                app.handle().plugin(
+                    tauri_plugin_global_shortcut::Builder::new()
+                        .with_handler(move |app, shortcut, event| {
+                            if shortcut == &sc && event.state() == ShortcutState::Pressed { toggle_bar(app); }
+                        })
+                        .build(),
+                )?;
+                let _ = app.global_shortcut().register(sc);   // another program may own it; the bar button still works
+            }
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("lexibox.db"))?;
@@ -108,7 +210,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            save_text_file, exit_app, db_get, db_get_all, db_put, db_put_many, db_delete, db_clear
+            save_text_file, exit_app, bar_toggle, bar_hide, bar_pin, show_main, clipboard_text, db_get, db_get_all, db_put, db_put_many, db_delete, db_clear
         ])
         .run(tauri::generate_context!())
         .expect("error while running LexiBox");

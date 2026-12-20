@@ -78,3 +78,8 @@ See `server/README.md` for the server (PHP + MySQL, cPanel friendly). In the app
 ## Libraries
 
 Several dictionaries and several books can be kept on the device. Switch dictionaries from the title in the top bar; books are in the Library (each keeps its own reading place and progress).
+
+## Keyboard and the quick lookup bar
+
+Press `?` in the app for the shortcut list (Ctrl+K search, Alt+1…4 tabs, Alt+L library, Alt+D dictionaries, Ctrl+Enter add word).
+In the Windows app, Ctrl+Alt+Space (from any program) opens a small always-on-top window that looks up the word on the clipboard (`?bar=1` shows the same screen in a browser).

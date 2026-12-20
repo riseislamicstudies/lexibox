@@ -621,6 +621,134 @@
 
   function cardError(msg) { var e = $('cd-error'); e.textContent = msg; e.hidden = false; }
 
+  /* ---- desktop: the main window and the quick lookup bar ---- */
+
+  var tauriLabel = '';
+  try { tauriLabel = window.__TAURI_INTERNALS__.metadata.currentWindow.label || ''; } catch (e) { tauriLabel = ''; }
+  var BAR = tauriLabel === 'bar' || /[?&]bar=1\b/.test(location.search);
+  var channel = null;
+  try { channel = 'BroadcastChannel' in window ? new BroadcastChannel('lexibox') : null; } catch (e) { channel = null; }
+  function invokeNative(cmd, args) {
+    try { return window.__TAURI__.core.invoke(cmd, args || {}); } catch (e) { return Promise.reject(e); }
+  }
+  function isDesktopApp() { return !!(window.__TAURI__ && window.__TAURI__.core) && !window.LexiBoxNative; }
+
+  // The bar does not write the notebook itself (two windows would fight over the sync state): the main window does.
+  async function putCard(entry) {
+    if (BAR) {
+      if (!channel) throw new Error('The main LexiBox window is not reachable.');
+      channel.postMessage({ type: 'put-card', entry: entry });
+      return;
+    }
+    await Store.putEntry(entry);
+  }
+
+  async function onChannelMessage(ev) {
+    var m = ev.data || {};
+    if (m.type !== 'put-card' || BAR || !m.entry || !m.entry.id) return;
+    try {
+      await Store.putEntry(m.entry);
+      var at = -1;
+      state.entries.forEach(function (e, i) { if (e.id === m.entry.id) at = i; });
+      if (at >= 0) state.entries[at] = m.entry; else state.entries.push(m.entry);
+      renderBadges();
+      if (state.tab === 'notebook') renderNotebook();
+      toast('“' + m.entry.word + '” was added from the quick bar.');
+    } catch (e) { toast('Could not save the card from the quick bar: ' + e.message, 5000, true); }
+  }
+
+  var lastClip = '';
+  // Each time the bar comes to the front: pick up the dictionary chosen in the main window and look up the clipboard.
+  async function barRefresh() {
+    try {
+      var active = await Store.getKV('dictActive');
+      var lib = await Store.getKV('dicts');
+      if (Array.isArray(lib)) state.dicts = lib;
+      if (active && active !== state.dictId && libEntry(active)) await activateDictionary(active);
+      state.entries = await Store.getEntries();
+      renderBadges();
+    } catch (e) { /* keep what is shown */ }
+    var text = '';
+    try { text = String(await invokeNative('clipboard_text')).trim(); } catch (e) { text = ''; }
+    var flat = text.replace(/\s+/g, ' ');
+    if (flat && flat !== lastClip && flat.length <= 60 && flat.split(' ').length <= 3 && state.dict) {
+      lastClip = flat;
+      $('q').value = flat;
+      lookupWord(flat, '');
+    } else {
+      $('q').focus();
+      $('q').select();
+    }
+  }
+
+  function initBar() {
+    document.body.classList.add('bar-mode');
+    var pinned = true;
+    $('bar-pin').addEventListener('click', function () {
+      pinned = !pinned;
+      this.classList.toggle('on', pinned);
+      this.setAttribute('aria-pressed', pinned);
+      invokeNative('bar_pin', { pinned: pinned }).catch(function () { /* browser */ });
+    });
+    $('bar-main').addEventListener('click', function () { invokeNative('show_main').catch(function () { /* browser */ }); });
+    $('bar-hide').addEventListener('click', function () { invokeNative('bar_hide').catch(function () { /* browser */ }); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('dialog[open]')) return;
+      invokeNative('bar_hide').catch(function () { /* browser */ });
+    });
+    var busy = false;
+    window.addEventListener('focus', function () {
+      if (busy) return;
+      busy = true;
+      barRefresh().then(function () { busy = false; }, function () { busy = false; });
+    });
+    barRefresh();
+  }
+
+  /* ---- keyboard shortcuts ---- */
+
+  function typing(e) {
+    var t = e.target && e.target.tagName;
+    return t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || (e.target && e.target.isContentEditable);
+  }
+  function focusSearch() {
+    if (document.querySelector('dialog[open]')) return;
+    if (state.doc) Reader.openDrawer(); else showTab('lookup');
+    $('q').focus();
+    $('q').select();
+  }
+  function initShortcuts() {
+    document.addEventListener('keydown', function (e) {
+      var k = e.key;
+      var mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.altKey && (k === 'k' || k === 'K')) { e.preventDefault(); focusSearch(); return; }
+      if (mod && !e.altKey && k === 'Enter') {
+        var add = $('btn-add-word');
+        if (add && add.offsetParent !== null && !add.disabled) { e.preventDefault(); add.click(); }
+        return;
+      }
+      if (e.altKey && !mod && !e.shiftKey && !document.querySelector('dialog[open]')) {
+        var tabs = { '1': 'lookup', '2': 'review', '3': 'notebook', '4': 'settings' };
+        if (tabs[k]) { e.preventDefault(); if (state.doc && k === '1') Reader.closeDrawer(); showTab(tabs[k]); return; }
+        if (k === 'o' || k === 'O') { e.preventDefault(); openOpenDialog(); return; }
+        if (k === 'l' || k === 'L') { e.preventDefault(); openLibrary(); return; }
+        if (k === 'd' || k === 'D') { e.preventDefault(); if (state.dicts.length) { renderDictLists(); $('dict-dialog').showModal(); } return; }
+      }
+      if (typing(e) || mod || e.altKey) return;
+      if (k === '/') { e.preventDefault(); focusSearch(); }
+      else if (k === '?' || k === 'F1') { e.preventDefault(); if (!document.querySelector('dialog[open]')) $('keys-dialog').showModal(); }
+    });
+    $('btn-keys').addEventListener('click', function () { $('keys-dialog').showModal(); });
+    $('keys-close').addEventListener('click', function () { $('keys-dialog').close(); });
+    if (isDesktopApp()) {
+      document.body.classList.add('desktop');
+      $('desktop-panel').hidden = BAR;
+      $('btn-bar').addEventListener('click', function () { invokeNative('bar_toggle').catch(function () { /* ignore */ }); });
+    }
+    if (channel) channel.onmessage = onChannelMessage;
+  }
+
   async function saveCard() {
     var word = $('cd-word').value.trim(), def = $('cd-def').value.trim(), ctx = $('cd-ctx').value.trim();
     if (!word) return cardError('Please enter the word.');
@@ -629,12 +757,12 @@
     try {
       if (ent) {
         saved = Object.assign({}, ent, { word: word, definition: def, context: ctx, updated: now });
-        await Store.putEntry(saved);
+        await putCard(saved);
         replaceEntry(saved);
         toast('Card saved');
       } else {
         saved = L.newEntry({ word: word, definition: def, context: ctx, source: dictName() }, L.todayStr(), now);
-        await Store.putEntry(saved);
+        await putCard(saved);
         state.entries.push(saved);
         toast('Added to notebook');
         clearPick();
@@ -1697,6 +1825,8 @@
     bindUI();
     bindTour();
     bindReader();
+    initShortcuts();
+    if (BAR) initBar();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { /* offline install is optional */ });
     var st = await Store.init();
     if (st.volatile) $('storage-warning').hidden = false;
@@ -1709,6 +1839,7 @@
     renderBadges();
     Store.requestPersist();
     await loadDictionary();
+    if (BAR) return;     // the quick bar only looks words up; the main window owns books, sync and the tour
     try {
       Reader.setPrefs(await Store.getKV('readerPrefs'));
       await loadBooks();

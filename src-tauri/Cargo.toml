@@ -16,3 +16,8 @@ rusqlite = { version = "0.44.0", features = ["bundled"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-fs = "2.8.0"
+
+# Desktop only: the global shortcut and the clipboard of the quick lookup bar.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-clipboard-manager = "2"

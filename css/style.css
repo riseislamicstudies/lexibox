@@ -510,3 +510,23 @@ body.reading .promo { display: none; }
 .perks { list-style: none; margin: 10px 0 4px; padding: 0; display: grid; gap: 4px; font-size: .82rem; color: var(--muted); }
 .perks li::before { content: '✓'; color: var(--accent); margin-right: 8px; font-weight: 700; }
 .adv summary { cursor: pointer; color: var(--muted); font-size: .85rem; margin-top: 8px; }
+
+
+/* keyboard help */
+kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px; background: var(--panel); font: 600 .78rem/1.5 ui-monospace, Consolas, monospace; text-align: center; color: var(--text); }
+.keys { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.keys th { text-align: left; padding: 10px 0 4px; color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
+.keys td { padding: 5px 0; vertical-align: top; }
+.keys td:first-child { white-space: nowrap; padding-right: 14px; }
+body:not(.desktop) .keys .desk { display: none; }
+
+/* the quick lookup bar (desktop window) */
+.bar-head { display: none; }
+body.bar-mode .bar-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 30; user-select: none; }
+body.bar-mode .bar-title { flex: 1; font: 600 .9rem var(--serif); color: var(--muted); }
+body.bar-mode .bar-head button { min-height: 28px; padding: 0 10px; font-size: .78rem; border-radius: 8px; box-shadow: none; }
+body.bar-mode .bar-head button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+body.bar-mode #bar-hide { font-size: 1.1rem; padding: 0 9px; }
+body.bar-mode .topbar, body.bar-mode .tabs, body.bar-mode .promo, body.bar-mode .import-row,
+body.bar-mode #tab-review, body.bar-mode #tab-notebook, body.bar-mode #tab-settings { display: none !important; }
+body.bar-mode main, body.bar-mode .tab { padding-bottom: 12px; }
