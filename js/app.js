@@ -629,7 +629,7 @@
   var channel = null;
   try { channel = 'BroadcastChannel' in window ? new BroadcastChannel('lexibox') : null; } catch (e) { channel = null; }
   function invokeNative(cmd, args) {
-    try { return window.__TAURI__.core.invoke(cmd, args || {}); } catch (e) { return Promise.reject(e); }
+    try { return (window.__lexiboxInvoke || window.__TAURI__.core.invoke)(cmd, args || {}); } catch (e) { return Promise.reject(e); }
   }
   function isDesktopApp() { return !!(window.__TAURI__ && window.__TAURI__.core) && !window.LexiBoxNative; }
 
@@ -657,7 +657,7 @@
     } catch (e) { toast('Could not save the card from the quick bar: ' + e.message, 5000, true); }
   }
 
-  var lastClip = '';
+  var lastClip = '', barReady = false;
   // Each time the bar comes to the front: pick up the dictionary chosen in the main window and look up the clipboard.
   async function barRefresh() {
     try {
@@ -675,6 +675,8 @@
       lastClip = flat;
       $('q').value = flat;
       lookupWord(flat, '');
+      $('q').focus();
+      $('q').select();
     } else {
       $('q').focus();
       $('q').select();
@@ -683,7 +685,23 @@
 
   function initBar() {
     document.body.classList.add('bar-mode');
+    document.documentElement.classList.add('bar-mode');
     var pinned = true;
+    // Typing replaces the old result with suggestions; an empty box collapses the window to just the search pill.
+    $('q').addEventListener('input', function () {
+      $('entry-wrap').hidden = true;
+      $('lookup-hint').hidden = true;
+    });
+    // The window is only as tall as its content (the native side resizes it).
+    var fitting = 0, lastH = 0;
+    function fit() {
+      fitting = 0;
+      var h = Math.ceil(document.body.getBoundingClientRect().height);
+      if (h === lastH) return;
+      lastH = h;
+      invokeNative('bar_resize', { height: h }).catch(function () { /* browser */ });
+    }
+    if ('ResizeObserver' in window) new ResizeObserver(function () { if (!fitting) fitting = requestAnimationFrame(fit); }).observe(document.body);
     $('bar-pin').addEventListener('click', function () {
       pinned = !pinned;
       this.classList.toggle('on', pinned);
@@ -699,11 +717,10 @@
     });
     var busy = false;
     window.addEventListener('focus', function () {
-      if (busy) return;
+      if (busy || !barReady) return;
       busy = true;
       barRefresh().then(function () { busy = false; }, function () { busy = false; });
     });
-    barRefresh();
   }
 
   /* ---- keyboard shortcuts ---- */
@@ -1255,9 +1272,30 @@
     });
 
     // lookup
-    $('search-form').addEventListener('submit', function (e) { e.preventDefault(); var w = $('q').value; Reader.closeDrawer(); lookupWord(w, ''); $('q').blur(); });
+    $('search-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var on = $('suggest').querySelector('li.on');
+      var w = on ? on.textContent : $('q').value;
+      if (on) $('q').value = w;
+      Reader.closeDrawer();
+      lookupWord(w, '');
+      if (BAR) $('q').select(); else $('q').blur();
+    });
     $('q').addEventListener('input', function () { clearTimeout(suggestTimer); suggestTimer = setTimeout(updateSuggestions, 60); });
     $('q').addEventListener('focus', function () { if ($('q').value.trim()) updateSuggestions(); });
+    // Up and Down move through the suggestions; Enter looks up the highlighted one.
+    $('q').addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      var items = $('suggest').children, n = items.length;
+      if ($('suggest').hidden || !n) return;
+      e.preventDefault();
+      var cur = -1;
+      for (var i = 0; i < n; i++) if (items[i].classList.contains('on')) cur = i;
+      var next = e.key === 'ArrowDown' ? (cur + 1) % n : (cur <= 0 ? n - 1 : cur - 1);
+      if (cur >= 0) items[cur].classList.remove('on');
+      items[next].classList.add('on');
+      items[next].scrollIntoView({ block: 'nearest' });
+    });
     $('file-dict-empty').addEventListener('change', function () { chooseDictionaryFile(this); });
     $('file-dict-pick').addEventListener('change', function () { if ($('dict-dialog').open) $('dict-dialog').close(); chooseDictionaryFile(this); });
     $('dict-title').addEventListener('click', function () { renderDictLists(); $('dict-dialog').showModal(); });
@@ -1839,7 +1877,7 @@
     renderBadges();
     Store.requestPersist();
     await loadDictionary();
-    if (BAR) return;     // the quick bar only looks words up; the main window owns books, sync and the tour
+    if (BAR) { barReady = true; barRefresh(); return; }     // the quick bar only looks words up; the main window owns books, sync and the tour
     try {
       Reader.setPrefs(await Store.getKV('readerPrefs'));
       await loadBooks();

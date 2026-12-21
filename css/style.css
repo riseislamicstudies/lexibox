@@ -520,13 +520,24 @@ kbd { display: inline-block; min-width: 1.5em; padding: 1px 6px; border: 1px sol
 .keys td:first-child { white-space: nowrap; padding-right: 14px; }
 body:not(.desktop) .keys .desk { display: none; }
 
-/* the quick lookup bar (desktop window) */
+/* the quick lookup bar (desktop window): a search pill that grows into a result card */
 .bar-head { display: none; }
-body.bar-mode .bar-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 30; user-select: none; }
-body.bar-mode .bar-title { flex: 1; font: 600 .9rem var(--serif); color: var(--muted); }
-body.bar-mode .bar-head button { min-height: 28px; padding: 0 10px; font-size: .78rem; border-radius: 8px; box-shadow: none; }
-body.bar-mode .bar-head button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-body.bar-mode #bar-hide { font-size: 1.1rem; padding: 0 9px; }
-body.bar-mode .topbar, body.bar-mode .tabs, body.bar-mode .promo, body.bar-mode .import-row,
+html.bar-mode, html.bar-mode body { background: transparent !important; height: auto; min-height: 0; overflow: hidden; }
+body.bar-mode { display: block; }
+body.bar-mode .bar-head { display: flex; align-items: center; justify-content: flex-end; gap: 6px; height: 26px; padding: 4px 14px 0; user-select: none; }
+body.bar-mode .bar-title { flex: 1; font: 600 .74rem var(--serif); color: var(--muted); opacity: 0; transition: opacity .2s; }
+body.bar-mode .bar-head button { min-height: 22px; padding: 0 9px; font-size: .72rem; border-radius: 999px; box-shadow: none; opacity: 0; transition: opacity .2s; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
+body.bar-mode:hover .bar-head button, body.bar-mode:hover .bar-title { opacity: 1; }
+body.bar-mode .bar-head button.on { border-color: var(--accent); color: var(--accent); }
+body.bar-mode #bar-hide { font-size: 1rem; padding: 0 8px; }
+body.bar-mode main { display: block; flex: none; overflow: visible; padding: 4px 14px 14px; }
+body.bar-mode .tab { max-width: none; animation: none; }
+body.bar-mode .topbar, body.bar-mode .tabs, body.bar-mode .promo, body.bar-mode .import-row, body.bar-mode #lookup-hint,
 body.bar-mode #tab-review, body.bar-mode #tab-notebook, body.bar-mode #tab-settings { display: none !important; }
-body.bar-mode main, body.bar-mode .tab { padding-bottom: 12px; }
+body.bar-mode .searchbar { margin: 0; padding: 0; position: static; background: none; }
+body.bar-mode .sb { box-shadow: var(--sh-float); background: var(--panel); }
+body.bar-mode .searchbar > button { box-shadow: var(--sh-float); }
+body.bar-mode .suggest { margin: 8px 0 0; max-height: 360px; overflow-y: auto; }
+body.bar-mode .dict-pane { margin-top: 8px; }
+body.bar-mode #entry-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 10px 14px 14px; box-shadow: var(--sh-float); max-height: 430px; overflow-y: auto; }
+.suggest li.on { background: var(--accent-soft); }

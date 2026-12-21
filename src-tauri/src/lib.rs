@@ -97,6 +97,9 @@ fn db_clear(s: tauri::State<'_, Db>, collection: String) -> Result<(), String> {
 
 /* ------------------------------------------------------------------ quick lookup bar (desktop) */
 
+#[cfg(desktop)]
+const BAR_WIDTH: f64 = 480.0;
+
 /// Shows the small always-on-top lookup window (creating it the first time), or hides it when it is
 /// already in front. The bar is the same web app opened with the label "bar".
 #[cfg(desktop)]
@@ -112,15 +115,41 @@ fn toggle_bar(app: &tauri::AppHandle) {
         }
         return;
     }
-    let _ = WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("index.html".into()))
+    let built = WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("index.html".into()))
         .title("LexiBox quick lookup")
-        .inner_size(440.0, 580.0)
-        .min_inner_size(320.0, 260.0)
+        .inner_size(BAR_WIDTH, 96.0)
+        .min_inner_size(300.0, 60.0)
         .decorations(false)
+        .transparent(true)
+        .shadow(false)
         .always_on_top(true)
+        .skip_taskbar(true)
         .focused(true)
         .build();
+    // Upper part of the screen, centred, like a launcher.
+    if let Ok(w) = built {
+        if let Ok(Some(m)) = w.current_monitor() {
+            let sf = m.scale_factor();
+            let x = m.position().x as f64 + (m.size().width as f64 - BAR_WIDTH * sf) / 2.0;
+            let y = m.position().y as f64 + m.size().height as f64 * 0.18;
+            let _ = w.set_position(tauri::PhysicalPosition::new(x as i32, y as i32));
+        }
+    }
 }
+
+/// The bar is as tall as its content: just the search pill, or the pill with suggestions or a result.
+#[cfg(desktop)]
+#[tauri::command]
+fn bar_resize(app: tauri::AppHandle, height: f64) {
+    if let Some(w) = app.get_webview_window("bar") {
+        let sf = w.scale_factor().unwrap_or(1.0);
+        let width = w.inner_size().map(|s| s.width as f64 / sf).unwrap_or(BAR_WIDTH);
+        let _ = w.set_size(tauri::LogicalSize::new(width, height.clamp(60.0, 700.0)));
+    }
+}
+#[cfg(not(desktop))]
+#[tauri::command]
+fn bar_resize(_height: f64) {}
 
 #[cfg(desktop)]
 #[tauri::command]
@@ -210,7 +239,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            save_text_file, exit_app, bar_toggle, bar_hide, bar_pin, show_main, clipboard_text, db_get, db_get_all, db_put, db_put_many, db_delete, db_clear
+            save_text_file, exit_app, bar_toggle, bar_hide, bar_pin, bar_resize, show_main, clipboard_text, db_get, db_get_all, db_put, db_put_many, db_delete, db_clear
         ])
         .run(tauri::generate_context!())
         .expect("error while running LexiBox");
