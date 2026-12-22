@@ -181,6 +181,12 @@
             <span id="acc-avatar" class="avatar" aria-hidden="true"></span>
             <div class="acc-id"><b id="acc-who"></b><span id="acc-status" class="acc-status" role="status"></span></div>
           </div>
+          <div class="plan-row">
+            <span id="acc-plan" class="badge">Free</span>
+            <span id="acc-until" class="hint"></span>
+            <span class="spacer"></span>
+            <button id="acc-upgrade" class="primary small" type="button">Upgrade</button>
+          </div>
           <p class="hint">Last sync: <span id="acc-last"></span></p>
           <div class="btn-row">
             <button id="acc-sync" class="primary" type="button">Sync now</button>
@@ -343,6 +349,39 @@
       <tr class="desk"><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd></td><td>Quick lookup bar, from any program</td></tr>
     </table>
     <div class="dialog-actions"><span class="spacer"></span><button id="keys-close" type="button" class="primary">Done</button></div>
+  </dialog>
+
+  <!-- plans and payment -->
+  <dialog id="plan-dialog" aria-labelledby="pd-title">
+    <h3 id="pd-title">Choose your plan</h3>
+    <p id="pd-lead" class="hint" hidden>Syncing between devices is part of Pro. Everything else keeps working for free.</p>
+    <div class="seg" role="tablist">
+      <button id="pd-month" type="button" role="tab" class="on">Monthly</button>
+      <button id="pd-year" type="button" role="tab">Yearly <small id="pd-save"></small></button>
+    </div>
+    <div class="plans">
+      <section class="plan" id="plan-free">
+        <h4>Free</h4><p class="price">0</p>
+        <ul class="perks"><li>Dictionary, reader and notebook</li><li>Leitner boxes and FSRS reviews</li><li>Backup to a file (JSON, Anki)</li></ul>
+        <button type="button" disabled id="pd-free-btn">Current plan</button>
+      </section>
+      <section class="plan best" id="plan-pro">
+        <h4>Pro</h4><p class="price"><b id="pd-price">-</b> <small id="pd-per">Toman / month</small></p>
+        <ul class="perks"><li>Everything in Free</li><li>Sync on all your devices</li><li>Web version with the same account</li><li>Automatic server backup</li></ul>
+        <button type="button" class="primary" id="pd-pay">Pay with Zarinpal</button>
+      </section>
+      <section class="plan soon" id="plan-max">
+        <h4>Max <small class="badge">Coming soon</small></h4><p class="price">AI</p>
+        <ul class="perks"><li>Everything in Pro</li><li>AI word explanations in context</li><li>Example sentences and translations</li></ul>
+        <button type="button" disabled>Coming soon</button>
+      </section>
+    </div>
+    <p id="pd-msg" class="form-err" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="pd-close" type="button">Close</button>
+      <span class="spacer"></span>
+      <button id="pd-check" type="button">I have paid - check again</button>
+    </div>
   </dialog>
 
   <!-- sign in / create account -->

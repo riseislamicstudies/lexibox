@@ -29,3 +29,13 @@ Password reset and email confirmation (they need outgoing mail). Payment and pla
 
 `php server/tests/run.php` (SQLite). To run on MySQL: `LEXIBOX_TEST_MYSQL='mysql:host=127.0.0.1;dbname=test|user|pass' php server/tests/run.php`.
 `node tests/test-sync.js` runs two simulated devices against a real server (`php -S`).
+
+## Plans and payment
+
+- Free accounts can sign in but cannot sync (the server answers `402`). Pro unlocks sync. Max (AI) is not on sale yet.
+- Prices (Toman) are in `config.php` under `prices`. To switch payments on, put your Zarinpal merchant id in `zarinpal_merchant_id`.
+  Until then the Pay button says "Payments open soon".
+- To give a plan by hand (for yourself or a tester): send a POST to `index.php?r=grant` with JSON
+  `{"key":"<setup_key>","email":"user@example.com","plan":"pro","days":365}` (`plan` can be `free` to take it back).
+- Updating an old install: upload the new files, keep your `config.php`, and open `install.php?key=...` once. It adds the new columns/tables.
+- To let everybody sync for free (for example while testing), set `'require_plan_for_sync' => false`.

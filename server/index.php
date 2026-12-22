@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/lib/merge.php';
 require __DIR__ . '/lib/core.php';
+require __DIR__ . '/lib/billing.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');            // tokens are sent in a header, not in cookies
@@ -42,14 +43,24 @@ try {
         case 'ping':    reply(200, ['ok' => true, 'version' => LX_VERSION, 'registration' => !empty($cfg['allow_registration'])]);
         case 'register': reply(200, lx_register($pdo, $cfg, $in, $ip));
         case 'login':    reply(200, lx_login($pdo, $in, $ip));
-        case 'me':       $u = lx_auth($pdo, $authHeader); reply(200, ['email' => $u['email']]);
+        case 'me':       $u = lx_auth($pdo, $authHeader); reply(200, lx_account($pdo, $u));
+        case 'plans':    reply(200, lx_plans($cfg));
+        case 'checkout': $u = lx_auth($pdo, $authHeader); reply(200, lx_checkout($pdo, $cfg, $u, $in));
+        case 'pay-return':
+            header('Content-Type: text/html; charset=utf-8');
+            http_response_code(200);
+            echo lx_pay_page($cfg, lx_pay_return($pdo, $cfg, $_GET));
+            exit;
+        case 'grant':    // for the owner: give a plan by hand (needs the setup_key)
+            if (empty($cfg['setup_key']) || !hash_equals((string)$cfg['setup_key'], (string)($in['key'] ?? ''))) throw new ApiError(403, 'Wrong key.');
+            reply(200, lx_grant($pdo, $in));
         case 'logout':   $u = lx_auth($pdo, $authHeader); lx_logout($pdo, $u); reply(200, ['ok' => true]);
-        case 'sync':     $u = lx_auth($pdo, $authHeader); reply(200, lx_sync($pdo, $cfg, $u, $in));
+        case 'sync':     $u = lx_auth($pdo, $authHeader); lx_require_plan($pdo, $cfg, $u, 'pro'); reply(200, lx_sync($pdo, $cfg, $u, $in));
         case 'delete-account': $u = lx_auth($pdo, $authHeader); lx_delete_account($pdo, $u, $in); reply(200, ['ok' => true]);
         default: throw new ApiError(404, 'Unknown request.');
     }
 } catch (ApiError $e) {
-    reply($e->status, ['error' => $e->getMessage()]);
+    reply($e->status, ['error' => $e->getMessage()] + ($e->apiCode !== '' ? ['code' => $e->apiCode] : []));
 } catch (Throwable $e) {
     error_log('LexiBox API: ' . $e->getMessage());
     reply(500, ['error' => 'Server error. Try again later.']);

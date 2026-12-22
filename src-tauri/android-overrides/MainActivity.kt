@@ -30,6 +30,43 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun saveText(name: String, mime: String, text: String) {
       val bytes = text.toByteArray(Charsets.UTF_8)
+      if (android.os.Build.VERSION.SDK_INT >= 29) {
+        // Straight into the Downloads folder, the way browsers do it. (The "Save as" screen of some phones
+        // creates an empty file when Downloads is chosen.)
+        Thread {
+          try {
+            val type = if (mime.isEmpty()) "application/octet-stream" else mime
+            val values = android.content.ContentValues().apply {
+              put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+              put(android.provider.MediaStore.Downloads.MIME_TYPE, type)
+              put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+              put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+              ?: throw java.io.IOException("cannot create the file")
+            try {
+              val out = contentResolver.openOutputStream(uri) ?: throw java.io.IOException("cannot open the file")
+              out.use { it.write(bytes); it.flush() }
+              val done = android.content.ContentValues().apply { put(android.provider.MediaStore.Downloads.IS_PENDING, 0) }
+              contentResolver.update(uri, done, null, null)
+              var size = -1L
+              contentResolver.query(uri, arrayOf(android.provider.MediaStore.Downloads.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) size = c.getLong(0)
+              }
+              if (size >= 0 && size != bytes.size.toLong()) {
+                throw java.io.IOException("the file has " + size + " of " + bytes.size + " bytes")
+              }
+              reportSaved("ok")
+            } catch (e: Exception) {
+              try { contentResolver.delete(uri, null, null) } catch (x: Exception) { /* ignore */ }
+              throw e
+            }
+          } catch (e: Exception) {
+            reportSaved("error: " + (e.message ?: e.javaClass.simpleName))
+          }
+        }.start()
+        return
+      }
       runOnUiThread {
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
           addCategory(Intent.CATEGORY_OPENABLE)
@@ -60,6 +97,20 @@ class MainActivity : TauriActivity() {
         } catch (e: Exception) {
           reportSaved("error: " + (e.message ?: e.javaClass.simpleName))
         }
+      }
+    }
+
+    // Opens a web page (the payment page) in the phone's browser. Only https addresses are allowed.
+    @JavascriptInterface
+    fun openUrl(url: String): Boolean {
+      if (!url.startsWith("https://")) return false
+      return try {
+        val i = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(i)
+        true
+      } catch (e: Exception) {
+        false
       }
     }
 

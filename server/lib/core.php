@@ -5,7 +5,8 @@ const LX_VERSION = '1';
 
 class ApiError extends Exception {
     public int $status;
-    public function __construct(int $status, string $message) { parent::__construct($message); $this->status = $status; }
+    public string $apiCode;
+    public function __construct(int $status, string $message, string $code = '') { parent::__construct($message); $this->status = $status; $this->apiCode = $code; }
 }
 
 function lx_pdo(array $cfg): PDO {
@@ -106,7 +107,7 @@ function lx_delete_account(PDO $pdo, array $user, array $in): void {
     $u = $st->fetch();
     if (!$u || !password_verify((string)($in['password'] ?? ''), $u['pass_hash'])) throw new ApiError(401, 'Wrong password.');
     $pdo->beginTransaction();
-    foreach (['entries', 'tokens'] as $t) $pdo->prepare("DELETE FROM $t WHERE user_id = ?")->execute([$user['id']]);
+    foreach (['entries', 'tokens', 'payments'] as $t) $pdo->prepare("DELETE FROM $t WHERE user_id = ?")->execute([$user['id']]);
     $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$user['id']]);
     $pdo->commit();
 }

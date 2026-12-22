@@ -14,6 +14,10 @@ try {
     $pdo = new PDO($cfg['db_dsn'], $cfg['db_user'], $cfg['db_pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     $sql = file_get_contents(__DIR__ . '/schema.mysql.sql');
     foreach (array_filter(array_map('trim', explode(';', $sql))) as $stmt) $pdo->exec($stmt);
+    // Databases made by an older version get the plan columns (an error here only means they exist already).
+    foreach (["ALTER TABLE users ADD COLUMN plan VARCHAR(16) NOT NULL DEFAULT 'free'", 'ALTER TABLE users ADD COLUMN plan_until VARCHAR(32) NULL'] as $alter) {
+        try { $pdo->exec($alter); } catch (Throwable $e) { /* already there */ }
+    }
     echo "Done: the tables are ready.\nNow DELETE install.php from the server.\n";
 } catch (Throwable $e) {
     http_response_code(500);

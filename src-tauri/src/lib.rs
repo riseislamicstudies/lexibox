@@ -57,6 +57,25 @@ async fn save_text_file(app: tauri::AppHandle, file_name: String, text: String) 
 /* ------------------------------------------------------------------ app */
 
 #[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    // Only web addresses; the payment page opens in the normal browser.
+    if !(url.starts_with("https://") || url.starts_with("http://")) || url.contains(char::is_whitespace) {
+        return Err("Not a web address".into());
+    }
+    #[cfg(target_os = "windows")]
+    let r = {
+        use std::os::windows::process::CommandExt;
+        // rundll32 avoids cmd.exe, so characters like & in the address are not interpreted by a shell
+        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).creation_flags(0x0800_0000).spawn()
+    };
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(&url).spawn();
+    r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn exit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
@@ -239,7 +258,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            save_text_file, exit_app, bar_toggle, bar_hide, bar_pin, bar_resize, show_main, clipboard_text, db_get, db_get_all, db_put, db_put_many, db_delete, db_clear
+            save_text_file, exit_app, open_external, bar_toggle, bar_hide, bar_pin, bar_resize, show_main, clipboard_text, db_get, db_get_all, db_put, db_put_many, db_delete, db_clear
         ])
         .run(tauri::generate_context!())
         .expect("error while running LexiBox");

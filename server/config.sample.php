@@ -12,6 +12,17 @@ return [
     // Who may sign up. true = anyone, false = nobody new (existing users keep working).
     'allow_registration' => true,
 
+    // Payment (Zarinpal). Leave merchant_id empty to switch payments off.
+    'zarinpal_merchant_id' => '',
+    // Prices in Toman. Plans not listed here cannot be bought.
+    'prices' => ['pro' => ['month' => 49000, 'year' => 490000]],
+    // Sync is part of the paid plan. Set to false to let everybody sync.
+    'require_plan_for_sync' => true,
+    // Optional: the address of this folder (https://example.com/lexibox-api). Worked out automatically when empty.
+    'public_url' => '',
+    // Optional: where the "back to the app" link on the payment result page goes (the web version).
+    'app_url' => '',
+
     // Limits
     'max_entries_per_user' => 50000,
     'max_entries_per_request' => 1000,

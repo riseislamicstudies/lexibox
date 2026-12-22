@@ -3,6 +3,7 @@
 declare(strict_types=1);
 require __DIR__ . '/../lib/merge.php';
 require __DIR__ . '/../lib/core.php';
+require __DIR__ . '/../lib/billing.php';
 
 $passed = 0; $failed = 0;
 function ok(string $name, bool $cond, string $detail = ''): void {
@@ -18,7 +19,7 @@ function fresh(): PDO {
     if (getenv('LEXIBOX_TEST_MYSQL')) {
         [$dsn, $u, $pw] = explode('|', getenv('LEXIBOX_TEST_MYSQL'));
         $pdo = new PDO($dsn, $u, $pw, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-        foreach (['attempts', 'entries', 'tokens', 'users'] as $t) $pdo->exec("DROP TABLE IF EXISTS $t");
+        foreach (['attempts', 'entries', 'tokens', 'payments', 'users'] as $t) $pdo->exec("DROP TABLE IF EXISTS $t");
         foreach (array_filter(array_map('trim', explode(';', file_get_contents(__DIR__ . '/../schema.mysql.sql')))) as $stmt) $pdo->exec($stmt);
         return $pdo;
     }
@@ -129,6 +130,66 @@ ok('deleting the account removes the user, tokens and cards',
    (int)$pdo->query('SELECT COUNT(*) FROM entries WHERE user_id = ' . $a['id'])->fetchColumn() === 0 &&
    (int)$pdo->query('SELECT COUNT(*) FROM tokens WHERE user_id = ' . $a['id'])->fetchColumn() === 0);
 ok('other accounts are untouched', (int)$pdo->query("SELECT COUNT(*) FROM users WHERE email='b@example.com'")->fetchColumn() === 1);
+
+/* ---- plans and payment (the gateway is faked) */
+$bcfg = $cfg + ['zarinpal_merchant_id' => 'm-1', 'prices' => ['pro' => ['month' => 49000, 'year' => 490000]], 'public_url' => 'https://x.test/api'];
+$p = lx_auth($pdo, 'Bearer ' . lx_register($pdo, $bcfg, ['email' => 'pay@example.com', 'password' => 'password pay'], 'z')['token']);
+ok('a new account is free', lx_account($pdo, $p)['plan'] === 'free');
+throws('free account cannot sync', 402, fn() => lx_require_plan($pdo, $bcfg, $p, 'pro'));
+try { lx_require_plan($pdo, $bcfg, $p, 'pro'); } catch (ApiError $e) { ok('the 402 carries the code "plan"', $e->apiCode === 'plan'); }
+lx_require_plan($pdo, ['require_plan_for_sync' => false] + $bcfg, $p, 'pro'); ok('gating can be switched off', true);
+ok('plans lists prices and payment state', lx_plans($bcfg)['payments'] === true && lx_plans($bcfg)['prices']['pro']['month'] === 49000 && lx_plans($cfg)['payments'] === false);
+
+$calls = [];
+$GLOBALS['LEXIBOX_HTTP'] = function (string $url, array $body) use (&$calls) {
+    $calls[] = [$url, $body];
+    if (str_ends_with($url, 'request.json')) return ['data' => ['code' => 100, 'authority' => 'A' . count($calls)]];
+    return ['data' => ['code' => $GLOBALS['verify_code'] ?? 100, 'ref_id' => 777]];
+};
+throws('unknown plan cannot be bought', 400, fn() => lx_checkout($pdo, $bcfg, $p, ['plan' => 'max', 'period' => 'month']));
+throws('unknown period cannot be bought', 400, fn() => lx_checkout($pdo, $bcfg, $p, ['plan' => 'pro', 'period' => 'week']));
+throws('payments off -> 503', 503, fn() => lx_checkout($pdo, $cfg + ['prices' => $bcfg['prices']], $p, ['plan' => 'pro', 'period' => 'month']));
+$c = lx_checkout($pdo, $bcfg, $p, ['plan' => 'pro', 'period' => 'month']);
+ok('checkout returns the gateway page', $c['url'] === 'https://payment.zarinpal.com/pg/StartPay/A1', $c['url']);
+ok('the request carries amount, currency and callback', $calls[0][1]['amount'] === 49000 && $calls[0][1]['currency'] === 'IRT' && $calls[0][1]['callback_url'] === 'https://x.test/api/index.php?r=pay-return' && $calls[0][1]['merchant_id'] === 'm-1');
+ok('a pending payment is stored', (int)$pdo->query("SELECT COUNT(*) FROM payments WHERE status='pending'")->fetchColumn() === 1);
+
+$r = lx_pay_return($pdo, $bcfg, ['Authority' => 'A1', 'Status' => 'NOK']);
+ok('cancelled payment gives nothing', !$r['ok'] && lx_account($pdo, $p)['plan'] === 'free');
+$c = lx_checkout($pdo, $bcfg, $p, ['plan' => 'pro', 'period' => 'month']);
+$GLOBALS['verify_code'] = -50;
+$r = lx_pay_return($pdo, $bcfg, ['Authority' => 'A' . count($calls), 'Status' => 'OK']);
+ok('failed verification gives nothing', !$r['ok'] && lx_account($pdo, $p)['plan'] === 'free');
+unset($GLOBALS['verify_code']);
+$c = lx_checkout($pdo, $bcfg, $p, ['plan' => 'pro', 'period' => 'month']);
+$auth = 'A' . count($calls);
+$r = lx_pay_return($pdo, $bcfg, ['Authority' => $auth, 'Status' => 'OK']);
+$acc = lx_account($pdo, $p);
+ok('verified payment activates Pro', $r['ok'] && $r['ref'] === '777' && $acc['plan'] === 'pro');
+ok('Pro lasts about 30 days', abs(strtotime($acc['until']) - (time() + 30 * 86400)) < 120);
+$until1 = $acc['until'];
+lx_pay_return($pdo, $bcfg, ['Authority' => $auth, 'Status' => 'OK']);
+ok('returning twice does not extend it again', lx_account($pdo, $p)['until'] === $until1);
+lx_require_plan($pdo, $bcfg, $p, 'pro'); ok('Pro can sync', true);
+throws('Pro is not Max', 402, fn() => lx_require_plan($pdo, $bcfg, $p, 'max'));
+$c = lx_checkout($pdo, $bcfg, $p, ['plan' => 'pro', 'period' => 'year']);
+lx_pay_return($pdo, $bcfg, ['Authority' => 'A' . count($calls), 'Status' => 'OK']);
+ok('a second payment adds to the end of the first', abs(strtotime(lx_account($pdo, $p)['until']) - (strtotime($until1) + 365 * 86400)) < 120);
+ok('unknown authority is refused', !lx_pay_return($pdo, $bcfg, ['Authority' => 'nope', 'Status' => 'OK'])['ok']);
+ok('result page is HTML in Persian', str_contains(lx_pay_page($bcfg, ['ok' => true, 'ref' => '777']), 'پرداخت موفق'));
+unset($GLOBALS['LEXIBOX_HTTP']);
+
+$pdo->prepare('UPDATE users SET plan_until = ? WHERE id = ?')->execute(['2020-01-01T00:00:00.000Z', $p['id']]);
+ok('an expired plan counts as free', lx_account($pdo, $p)['plan'] === 'free' && lx_account($pdo, $p)['expired'] === true);
+throws('expired plan cannot sync', 402, fn() => lx_require_plan($pdo, $bcfg, $p, 'pro'));
+$g = lx_grant($pdo, ['email' => 'PAY@example.com', 'plan' => 'pro', 'days' => 10]);
+ok('grant gives a plan by hand', lx_account($pdo, $p)['plan'] === 'pro' && $g['plan'] === 'pro');
+throws('grant refuses an unknown user', 404, fn() => lx_grant($pdo, ['email' => 'no@example.com', 'plan' => 'pro']));
+throws('grant refuses an unknown plan', 400, fn() => lx_grant($pdo, ['email' => 'pay@example.com', 'plan' => 'gold']));
+lx_grant($pdo, ['email' => 'pay@example.com', 'plan' => 'free']);
+ok('grant can take it back', lx_account($pdo, $p)['plan'] === 'free');
+lx_delete_account($pdo, $p, ['password' => 'password pay']);
+ok('deleting the account removes its payments', (int)$pdo->query('SELECT COUNT(*) FROM payments')->fetchColumn() === 0);
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

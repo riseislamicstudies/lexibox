@@ -917,7 +917,7 @@
     state.lastBackup = now;
     try { await Store.setKV('lastBackup', now); } catch (e) { /* not fatal */ }
     renderNotebook();
-    toast('Backup saved');
+    toast(window.LexiBoxNative ? 'Backup saved in your Downloads folder.' : 'Backup saved');
   }
 
   async function exportAnki() {
@@ -1128,10 +1128,15 @@
       $('acc-avatar').textContent = (a.email.charAt(0) || '?').toUpperCase();
       $('acc-last').textContent = fmtTime(a.lastSync);
       var st = $('acc-status');
-      var msg = { syncing: 'Syncing…', idle: 'Synced', error: 'Could not sync: ' + sync.error }[sync.status] || '';
+      var msg = { syncing: 'Syncing…', idle: 'Synced', upgrade: 'Sync needs the Pro plan', error: 'Could not sync: ' + sync.error }[sync.status] || '';
       st.textContent = msg;
       st.className = 'acc-status ' + (sync.status || '');
       $('acc-sync').disabled = sync.status === 'syncing';
+      var pro = a.plan === 'pro' || a.plan === 'max';
+      $('acc-plan').textContent = a.plan.charAt(0).toUpperCase() + a.plan.slice(1);
+      $('acc-plan').className = 'badge' + (pro ? ' pro' : '');
+      $('acc-until').textContent = pro && a.until ? 'until ' + new Date(a.until).toLocaleDateString() : '';
+      $('acc-upgrade').textContent = pro ? 'Renew' : 'Upgrade';
     }
     renderPromo();
   }
@@ -1140,6 +1145,59 @@
   var promoDismissed = true;
   function renderPromo() {
     $('acc-promo').hidden = !sync || !!sync.account() || promoDismissed;
+  }
+
+  /* ---------------------------------------------------------------- plans and payment */
+
+  var planInfo = null, planPeriod = 'month';
+
+  function openExternal(url) {
+    var N = window.LexiBoxNative, T = window.__TAURI__;
+    if (N && N.openUrl) { N.openUrl(url); return; }
+    if (T && T.core && T.core.invoke) { T.core.invoke('open_external', { url: url }).catch(function () { window.open(url, '_blank'); }); return; }
+    window.open(url, '_blank', 'noopener');
+  }
+  function fmtToman(n) { try { return Number(n).toLocaleString('en-US'); } catch (e) { return String(n); } }
+
+  function renderPlans() {
+    var pro = planInfo && planInfo.prices && planInfo.prices.pro;
+    var a = sync && sync.account();
+    var has = a && (a.plan === 'pro' || a.plan === 'max');
+    var price = pro && pro[planPeriod];
+    $('pd-price').textContent = price ? fmtToman(price) : '-';
+    $('pd-per').textContent = planPeriod === 'year' ? 'Toman / year' : 'Toman / month';
+    $('pd-month').classList.toggle('on', planPeriod === 'month');
+    $('pd-year').classList.toggle('on', planPeriod === 'year');
+    $('pd-save').textContent = pro && pro.month && pro.year && pro.year < pro.month * 12 ? 'save ' + Math.round(100 - pro.year * 100 / (pro.month * 12)) + '%' : '';
+    $('pd-pay').disabled = !(planInfo && planInfo.payments && price);
+    $('pd-pay').textContent = !planInfo ? 'Loading…' : !planInfo.payments ? 'Payments open soon' : has ? 'Renew with Zarinpal' : 'Pay with Zarinpal';
+    $('pd-free-btn').textContent = has ? 'Free plan' : 'Current plan';
+    $('plan-free').classList.toggle('best', !has);
+    $('pd-lead').hidden = !(sync && sync.status === 'upgrade');
+  }
+  function planMsg(text) { $('pd-msg').textContent = text || ''; $('pd-msg').hidden = !text; }
+
+  async function openPlanDialog() {
+    planMsg('');
+    renderPlans();
+    if (!$('plan-dialog').open) $('plan-dialog').showModal();
+    try { planInfo = await sync.plans(); } catch (e) { planInfo = null; planMsg('Could not load the prices. Check your connection.'); }
+    renderPlans();
+  }
+  async function checkPlan(quiet) {
+    try {
+      var r = await sync.refreshPlan();
+      renderAccount();
+      if (r.plan !== 'free') { $('plan-dialog').close(); toast('Your ' + r.plan.toUpperCase() + ' plan is active. Thank you!'); }
+      else if (!quiet) planMsg('No payment found yet. If you just paid, wait a few seconds and try again.');
+    } catch (e) { if (!quiet) planMsg(e.message); }
+  }
+  async function startPayment() {
+    planMsg('');
+    $('pd-pay').disabled = true;
+    try { openExternal(await sync.checkout('pro', planPeriod)); planMsg('The payment page opened in your browser. When you are done, come back here.'); $('pd-msg').className = 'hint'; }
+    catch (e) { $('pd-msg').className = 'form-err'; planMsg(e.message); }
+    renderPlans();
   }
 
   var accMode = 'in';
@@ -1173,7 +1231,8 @@
       await f($('acc-email').value, $('acc-pass').value, deviceName());
       $('acc-pass').value = '';
       $('acc-dialog').close();
-      toast(accMode === 'in' ? 'Signed in. Your notebook is syncing.' : 'Account created. Your cards are being uploaded.');
+      if (sync.status === 'upgrade') { toast('Signed in. Syncing between devices needs the Pro plan.', 6000); openPlanDialog(); }
+      else toast(accMode === 'in' ? 'Signed in. Your notebook is syncing.' : 'Account created. Your cards are being uploaded.');
     } catch (e) {
       err.textContent = e.message;
       err.hidden = false;
@@ -1215,11 +1274,24 @@
     try { promoDismissed = !!(await Store.getKV('promoDismissed')); } catch (e) { promoDismissed = false; }
     try { await sync.load(); } catch (e) { /* stays signed out */ }
     renderAccount();
-    var kick = function () { if (sync.account() && navigator.onLine !== false) sync.syncNow().catch(function () { /* shown in the status */ }); };
+    var kick = function () {
+      if (!sync.account() || navigator.onLine === false) return;
+      // the plan may have changed (bought, expired): ask first, then sync
+      sync.refreshPlan().catch(function () { /* offline or old server */ }).then(function () { if (sync.account() && sync.status !== 'upgrade') return sync.syncNow(); }).catch(function () { /* shown in the status */ });
+    };
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') kick(); });
     window.addEventListener('online', kick);
     kick();
     $('acc-open').addEventListener('click', function () { openAccountDialog('in'); });
+    $('acc-upgrade').addEventListener('click', openPlanDialog);
+    $('pd-close').addEventListener('click', function () { $('plan-dialog').close(); });
+    $('pd-month').addEventListener('click', function () { planPeriod = 'month'; renderPlans(); });
+    $('pd-year').addEventListener('click', function () { planPeriod = 'year'; renderPlans(); });
+    $('pd-pay').addEventListener('click', startPayment);
+    $('pd-check').addEventListener('click', function () { checkPlan(false); });
+    // coming back from the payment page: look again
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && $('plan-dialog').open) checkPlan(true); });
+    sync.onPlan = renderAccount;
     $('promo-go').addEventListener('click', function () { openAccountDialog('in'); });
     $('promo-x').addEventListener('click', function () {
       promoDismissed = true; renderPromo();
@@ -1234,7 +1306,10 @@
     });
     $('acc-cancel').addEventListener('click', function () { $('acc-dialog').close(); });
     $('acc-form').addEventListener('submit', submitAccount);
-    $('acc-sync').addEventListener('click', function () { accountAction(function () { return sync.syncNow(); }, 'Syncing…', 'Synced.'); });
+    $('acc-sync').addEventListener('click', function () {
+      if (sync.status === 'upgrade') { openPlanDialog(); return; }
+      accountAction(function () { return sync.syncNow().then(function () { if (sync.status === 'upgrade') openPlanDialog(); }); }, 'Syncing…', 'Synced.');
+    });
     $('acc-logout').addEventListener('click', function () {
       if (!window.confirm('Sign out on this device? Your cards stay here; they just stop syncing.')) return;
       accountAction(function () { return sync.logout(); }, 'Signing out…', 'Signed out.');

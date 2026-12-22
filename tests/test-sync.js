@@ -51,13 +51,33 @@ const words = async (d) => (await d.Store.getEntries()).map((e) => e.word).sort(
       await assert.rejects(() => A.sync.login('http://127.0.0.1:1', 'x@example.com', 'secret-pass-1'), /reach/);
     });
 
-    await test('register on device A uploads its existing cards', async () => {
+    const grant = (email, plan, days) => fetch(server + '/index.php?r=grant', { method: 'POST', body: JSON.stringify({ key: 'test-key', email, plan, days }) }).then((r) => r.json());
+
+    await test('a Free account stays signed in but does not sync until it upgrades', async () => {
       await A.sync.register(server, 'Me@Example.com', 'secret-pass-1', 'phone');
       assert.strictEqual(A.sync.account().email, 'me@example.com');
+      assert.strictEqual(A.sync.account().plan, 'free');
+      assert.strictEqual(A.sync.status, 'upgrade');
+      await A.sync.syncNow();                                   // resolves, does not throw
+      assert.strictEqual(A.sync.status, 'upgrade');
+      await B.sync.login(server, 'me@example.com', 'secret-pass-1', 'tablet');
+      assert.deepStrictEqual(await words(B), []);               // nothing was uploaded
+    });
+
+    await test('after upgrading, the same sign-in uploads the existing cards', async () => {
+      assert.strictEqual((await grant('me@example.com', 'pro', 30)).plan, 'pro');
+      assert.strictEqual((await fetch(server + '/index.php?r=grant', { method: 'POST', body: JSON.stringify({ key: 'wrong', email: 'x', plan: 'pro' }) })).status, 403);
+      let seen = null; A.sync.onPlan = (p) => { seen = p; };
+      await A.sync.refreshPlan();
+      assert.strictEqual(seen, 'pro');
+      assert.strictEqual(A.sync.account().plan, 'pro');
+      assert.ok(A.sync.account().until);
       assert.ok(A.sync.account().lastSync);
+      assert.strictEqual(A.sync.status, 'idle');
     });
 
     await test('device B signs in and receives the cards', async () => {
+      await B.sync.logout();
       await B.sync.login(server, 'me@example.com', 'secret-pass-1', 'tablet');
       assert.deepStrictEqual(await words(B), ['apple', 'pear']);
     });

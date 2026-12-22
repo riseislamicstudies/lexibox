@@ -9,7 +9,7 @@
  */
 'use strict';
 
-var CACHE = 'dictionary-notebook-shell-v14';
+var CACHE = 'dictionary-notebook-shell-v15';
 var SHELL = [
   './',
   'index.html',

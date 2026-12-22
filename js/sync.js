@@ -17,7 +17,7 @@
     var cfg = null;          // {server, token, email, cursor, lastSync}
     var running = null, again = false;
     var timer = null;
-    var api = { status: 'off', error: '', onStatus: null, onApplied: null };
+    var api = { status: 'off', error: '', onStatus: null, onApplied: null, onPlan: null };
 
     function setStatus(s, err) {
       api.status = s; api.error = err || '';
@@ -42,6 +42,7 @@
           if (!res.ok) {
             var err = new Error(data.error || ('Server answered ' + res.status));
             err.status = res.status;
+            err.code = data.code || '';
             throw err;
           }
           return data;
@@ -62,7 +63,32 @@
         setStatus('off');
       });
     };
-    api.account = function () { return cfg ? { server: cfg.server, email: cfg.email, lastSync: cfg.lastSync || null } : null; };
+    api.account = function () {
+      return cfg ? { server: cfg.server, email: cfg.email, lastSync: cfg.lastSync || null, plan: cfg.plan || 'free', until: cfg.until || null } : null;
+    };
+
+    // Ask the server which plan this account has now (it may have been bought on another device).
+    api.refreshPlan = function () {
+      if (!cfg) return Promise.reject(new Error('You are not signed in.'));
+      return call('me', {}, cfg.token).then(function (r) {
+        var changed = (cfg.plan || 'free') !== r.plan;
+        cfg.plan = r.plan; cfg.until = r.until || null;
+        return save().then(function () {
+          if (changed && api.onPlan) api.onPlan(r.plan);
+          if (r.plan !== 'free' && api.status === 'upgrade') return api.syncNow().then(function () { return r; });
+          return r;
+        });
+      }, function (err) {
+        if (err.status === 401) return forget().then(function () { setStatus('off', 'Your sign-in expired. Please sign in again.'); throw err; });
+        throw err;
+      });
+    };
+    api.plans = function () { return call('plans', {}, null, cfg ? cfg.server : null); };
+    // Starts a payment. Resolves with the address of the payment page.
+    api.checkout = function (plan, period) {
+      if (!cfg) return Promise.reject(new Error('You are not signed in.'));
+      return call('checkout', { plan: plan, period: period }, cfg.token).then(function (r) { return r.url; });
+    };
     api.cleanServer = cleanServer;
 
     function enter(mode, server, email, password, deviceName) {
@@ -73,7 +99,8 @@
           cfg = { server: server, token: r.token, email: r.email, cursor: 0, lastSync: null };
           return Store.changes.enable(all).then(save);
         });
-      }).then(function () { return api.syncNow(); });
+      }).then(function () { return api.refreshPlan().catch(function () { /* shown by the sync below */ }); })
+        .then(function () { return api.status === 'upgrade' ? null : api.syncNow(); });
     }
     api.register = function (s, e, p, d) { return enter('register', s, e, p, d); };
     api.login = function (s, e, p, d) { return enter('login', s, e, p, d); };
@@ -168,6 +195,11 @@
         setStatus('idle');
         if (anyChange && api.onApplied) api.onApplied();
       }, function (err) {
+        if (err.status === 402) {
+          // The account is on the Free plan: stay signed in, nothing is lost, sync starts after upgrading.
+          setStatus('upgrade');
+          return null;
+        }
         if (err.status === 401) {
           // The token was revoked (password changed elsewhere, account removed): ask to sign in again.
           return forget().then(function () { setStatus('off', 'Your sign-in expired. Please sign in again.'); throw err; });
@@ -180,7 +212,7 @@
 
     // Call after local changes: waits a few seconds so several changes go together.
     api.schedule = function (ms) {
-      if (!cfg) return;
+      if (!cfg || api.status === 'upgrade') return;     // Free plan: nothing to send until upgrading
       clearTimeout(timer);
       timer = setTimeout(function () { api.syncNow().catch(function () { /* shown in the status */ }); }, ms == null ? 4000 : ms);
     };
