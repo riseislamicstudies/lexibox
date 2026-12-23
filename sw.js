@@ -9,7 +9,7 @@
  */
 'use strict';
 
-var CACHE = 'dictionary-notebook-shell-v15';
+var CACHE = 'dictionary-notebook-shell-v16';
 var SHELL = [
   './',
   'index.html',
@@ -56,6 +56,13 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (/\/dict\//.test(url.pathname)) return;           // dictionary: straight to the network
+  // The server (api/, admin panel, payment result page) is never cached or replaced by the app page.
+  if (/\.php$/i.test(url.pathname) || /\/api(\/|$)/.test(url.pathname)) return;
+  // Only the app's own page is served for a visit; any other page goes to the network.
+  if (req.mode === 'navigate') {
+    var scope = new URL(self.registration.scope).pathname;
+    if (url.pathname !== scope && url.pathname !== scope + 'index.html') return;
+  }
 
   event.respondWith(
     caches.open(CACHE).then(function (cache) {

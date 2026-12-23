@@ -6,6 +6,7 @@ declare(strict_types=1);
 require __DIR__ . '/lib/merge.php';
 require __DIR__ . '/lib/core.php';
 require __DIR__ . '/lib/billing.php';
+require __DIR__ . '/lib/settings.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');            // tokens are sent in a header, not in cookies
@@ -34,6 +35,7 @@ try {
     if (!is_array($in)) throw new ApiError(400, 'The request is not valid JSON.');
     $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
     $pdo = lx_pdo($cfg);
+    $cfg = lx_load_settings($pdo, $cfg);
     $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null;
     if (!$authHeader && function_exists('getallheaders')) {
         foreach (getallheaders() as $k => $v) if (strtolower($k) === 'authorization') $authHeader = $v;

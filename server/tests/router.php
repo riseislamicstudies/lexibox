@@ -2,11 +2,11 @@
 // Router for `php -S` in the end-to-end test (tests/test-sync.js). Not used in production.
 $db = getenv('LEXIBOX_TEST_DB');
 if (!$db) { http_response_code(500); exit; }
-if (!is_file($db)) {
-    $pdo = new PDO('sqlite:' . $db);
-    $pdo->exec(file_get_contents(__DIR__ . '/../schema.sqlite.sql'));
+if (!is_file($db) && !getenv('LEXIBOX_TEST_EMPTY')) {
+    exec('php ' . escapeshellarg(__DIR__ . '/make-db.php') . ' ' . escapeshellarg($db));
 }
 $GLOBALS['LEXIBOX_CONFIG'] = ['db_dsn' => 'sqlite:' . $db, 'allow_registration' => true,
     'max_entries_per_user' => 50000, 'max_entries_per_request' => 1000,
     'setup_key' => 'test-key', 'require_plan_for_sync' => true, 'prices' => ['pro' => ['month' => 49000, 'year' => 490000]]];
-require __DIR__ . '/../index.php';
+if (str_starts_with((string)parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/admin')) require __DIR__ . '/../admin/index.php';
+else require __DIR__ . '/../index.php';

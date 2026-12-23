@@ -6,12 +6,15 @@ return [
     'db_user' => 'CPANELUSER_lexibox',
     'db_pass' => 'THE_DATABASE_PASSWORD',
 
-    // A long random text only you know. install.php asks for it, and it is needed to run install.php again.
+    // A long random text only you know. It is the password of the admin panel (the admin/ folder).
     'setup_key' => 'CHANGE_THIS_TO_A_LONG_RANDOM_TEXT',
+    // Optional: a different password for the admin panel (then setup_key no longer opens it).
+    'admin_password' => '',
 
     // Who may sign up. true = anyone, false = nobody new (existing users keep working).
     'allow_registration' => true,
 
+    // The settings below can also be changed later in the admin panel, which then takes priority.
     // Payment (Zarinpal). Leave merchant_id empty to switch payments off.
     'zarinpal_merchant_id' => '',
     // Prices in Toman. Plans not listed here cannot be bought.

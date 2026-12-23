@@ -1,5 +1,5 @@
 # Hides internal files. (Apache / cPanel)
-<FilesMatch "^(config\.php|config\.sample\.php|schema\..*\.sql)$">
+<FilesMatch "^(config\.php|config\.sample\.php)$">
   Require all denied
 </FilesMatch>
 Options -Indexes

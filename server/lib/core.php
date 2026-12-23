@@ -72,7 +72,7 @@ function lx_login(PDO $pdo, array $in, string $ip): array {
     $password = (string)($in['password'] ?? '');
     $keys = ['login:ip:' . $ip, 'login:mail:' . $email];
     foreach ($keys as $k) lx_throttle_check($pdo, $k);
-    $st = $pdo->prepare('SELECT id, pass_hash FROM users WHERE email = ?');
+    $st = $pdo->prepare('SELECT * FROM users WHERE email = ?');
     $st->execute([$email]);
     $u = $st->fetch();
     // verify even for unknown emails so the reply time does not reveal whether an account exists
@@ -83,16 +83,18 @@ function lx_login(PDO $pdo, array $in, string $ip): array {
         throw new ApiError(401, 'Wrong email or password.');
     }
     foreach ($keys as $k) lx_throttle_clear($pdo, $k);
+    if (!empty($u['blocked'])) throw new ApiError(403, 'This account is blocked.', 'blocked');
     return ['token' => lx_new_token($pdo, (int)$u['id'], (string)($in['deviceName'] ?? '')), 'email' => $email];
 }
 
 /** The user behind a "Bearer ..." token, or an ApiError 401. */
 function lx_auth(PDO $pdo, ?string $header): array {
     if (!$header || !preg_match('/^Bearer\s+([0-9a-f]{64})$/i', trim($header), $m)) throw new ApiError(401, 'Sign in again.');
-    $st = $pdo->prepare('SELECT t.id AS token_id, u.id, u.email FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?');
+    $st = $pdo->prepare('SELECT t.id AS token_id, u.* FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?');
     $st->execute([hash('sha256', strtolower($m[1]))]);
     $row = $st->fetch();
     if (!$row) throw new ApiError(401, 'Sign in again.');
+    if (!empty($row['blocked'])) throw new ApiError(403, 'This account is blocked.', 'blocked');
     $pdo->prepare('UPDATE tokens SET last_used = ? WHERE id = ?')->execute([lx_now(), $row['token_id']]);
     return ['id' => (int)$row['id'], 'email' => $row['email'], 'token_id' => (int)$row['token_id']];
 }
@@ -106,9 +108,14 @@ function lx_delete_account(PDO $pdo, array $user, array $in): void {
     $st->execute([$user['id']]);
     $u = $st->fetch();
     if (!$u || !password_verify((string)($in['password'] ?? ''), $u['pass_hash'])) throw new ApiError(401, 'Wrong password.');
+    lx_remove_user($pdo, $user['id']);
+}
+
+/** Removes a user and everything stored for them. */
+function lx_remove_user(PDO $pdo, int $uid): void {
     $pdo->beginTransaction();
-    foreach (['entries', 'tokens', 'payments'] as $t) $pdo->prepare("DELETE FROM $t WHERE user_id = ?")->execute([$user['id']]);
-    $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$user['id']]);
+    foreach (['entries', 'tokens', 'payments'] as $t) $pdo->prepare("DELETE FROM $t WHERE user_id = ?")->execute([$uid]);
+    $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$uid]);
     $pdo->commit();
 }
 

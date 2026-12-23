@@ -7,11 +7,25 @@ Plain PHP 8 + MySQL. Works on ordinary cPanel shared hosting. No Composer, no fr
 1. **Database.** cPanel → *MySQL Databases*: create a database and a user, add the user to the database with *All privileges*. Write down the full names (they start with your cPanel user name, for example `abc_lexibox`) and the password.
 2. **Upload.** cPanel → *File Manager* → open `public_html` → *Upload* `lexibox-server.zip` → right-click it → *Extract*. You get a folder, for example `public_html/lexibox-api/`. Your site must use **https** (cPanel → *SSL/TLS Status* → *Run AutoSSL*), because Android refuses plain http.
 3. **Config.** In that folder, copy `config.sample.php` to `config.php` and edit it: database name, user, password, and a long random `setup_key`.
-4. **Create the tables.** Open `https://YOUR-DOMAIN/lexibox-api/install.php?key=YOUR_SETUP_KEY` in a browser. It says "Done". Then **delete `install.php`** in File Manager.
+4. **Create the tables.** Open `https://YOUR-DOMAIN/lexibox-api/admin/`, sign in with the `setup_key`, and press **نصب آپدیت‌ها** (install updates).
 5. **Check.** Open `https://YOUR-DOMAIN/lexibox-api/index.php?r=ping`. You should see `{"ok":true,...}`.
-6. **In the app:** Settings → Account and sync → Server address `https://YOUR-DOMAIN/lexibox-api` → email, password → *Create account*. On the other devices use *Sign in*.
+6. **In the app:** Settings → Account → *Sign in or create an account*. The server address is set in `js/config.js` of the app.
 
-To stop new sign-ups later, set `'allow_registration' => false` in `config.php`.
+## Admin panel
+
+`.../admin/` (in Persian). Sign in with `admin_password` from `config.php`, or `setup_key` when that is empty.
+
+- **Stats:** users, new and active users, subscriptions, income, sign-ups of the last 14 days.
+- **Users:** search and filter; give or take a plan, sign devices out, set a new password, block, delete. Card contents are never shown.
+- **Payments:** list, and "check again" for a pending one.
+- **Settings:** open/close sign-up, free sync for everybody, Pro prices, Zarinpal merchant id, web app address.
+- **Updates:** installs database updates with one button.
+
+## Updating
+
+Back up the database (cPanel → phpMyAdmin → Export), upload the new files over the old ones (keep `config.php`), open the admin panel and press the install button.
+A new update is a new file in `migrations/` (e.g. `004_name.php`), returning `['title' => ..., 'run' => function (PDO $pdo, string $driver) {...}]`.
+It must be safe to run twice.
 
 ## What it stores
 
@@ -23,7 +37,7 @@ Per user: the email, a password hash (bcrypt), sign-in tokens (only their SHA-25
 
 ## Not included yet
 
-Password reset and email confirmation (they need outgoing mail). Payment and plans.
+Password reset by email and email confirmation (they need outgoing mail); the admin can set a new password in the panel.
 
 ## Tests
 
@@ -33,9 +47,5 @@ Password reset and email confirmation (they need outgoing mail). Payment and pla
 ## Plans and payment
 
 - Free accounts can sign in but cannot sync (the server answers `402`). Pro unlocks sync. Max (AI) is not on sale yet.
-- Prices (Toman) are in `config.php` under `prices`. To switch payments on, put your Zarinpal merchant id in `zarinpal_merchant_id`.
-  Until then the Pay button says "Payments open soon".
-- To give a plan by hand (for yourself or a tester): send a POST to `index.php?r=grant` with JSON
-  `{"key":"<setup_key>","email":"user@example.com","plan":"pro","days":365}` (`plan` can be `free` to take it back).
-- Updating an old install: upload the new files, keep your `config.php`, and open `install.php?key=...` once. It adds the new columns/tables.
-- To let everybody sync for free (for example while testing), set `'require_plan_for_sync' => false`.
+- Prices and the Zarinpal merchant id are set in the admin panel (or `config.php`). Until the merchant id is set the Pay button says "Payments open soon".
+- Plans can be given by hand in the panel.

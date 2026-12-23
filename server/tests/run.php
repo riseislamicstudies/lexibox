@@ -4,6 +4,9 @@ declare(strict_types=1);
 require __DIR__ . '/../lib/merge.php';
 require __DIR__ . '/../lib/core.php';
 require __DIR__ . '/../lib/billing.php';
+require __DIR__ . '/../lib/migrate.php';
+require __DIR__ . '/../lib/settings.php';
+require __DIR__ . '/../lib/admin.php';
 
 $passed = 0; $failed = 0;
 function ok(string $name, bool $cond, string $detail = ''): void {
@@ -19,12 +22,12 @@ function fresh(): PDO {
     if (getenv('LEXIBOX_TEST_MYSQL')) {
         [$dsn, $u, $pw] = explode('|', getenv('LEXIBOX_TEST_MYSQL'));
         $pdo = new PDO($dsn, $u, $pw, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-        foreach (['attempts', 'entries', 'tokens', 'payments', 'users'] as $t) $pdo->exec("DROP TABLE IF EXISTS $t");
-        foreach (array_filter(array_map('trim', explode(';', file_get_contents(__DIR__ . '/../schema.mysql.sql')))) as $stmt) $pdo->exec($stmt);
+        foreach (['attempts', 'entries', 'tokens', 'payments', 'users', 'settings', 'migrations'] as $t) $pdo->exec("DROP TABLE IF EXISTS $t");
+        lx_migrate($pdo);
         return $pdo;
     }
     $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-    $pdo->exec(file_get_contents(__DIR__ . '/../schema.sqlite.sql'));
+    lx_migrate($pdo);
     return $pdo;
 }
 function card(string $id, string $updated, array $extra = []): array {
@@ -190,6 +193,66 @@ lx_grant($pdo, ['email' => 'pay@example.com', 'plan' => 'free']);
 ok('grant can take it back', lx_account($pdo, $p)['plan'] === 'free');
 lx_delete_account($pdo, $p, ['password' => 'password pay']);
 ok('deleting the account removes its payments', (int)$pdo->query('SELECT COUNT(*) FROM payments')->fetchColumn() === 0);
+
+/* ---- database updates */
+$old = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+// a database as the first release made it: no plan columns, no list of installed updates
+(require __DIR__ . '/../migrations/001_initial.php')['run']($old, 'sqlite');
+$old->exec("INSERT INTO users (email, pass_hash, seq, created_at) VALUES ('old@example.com', '" . password_hash('old password', PASSWORD_DEFAULT) . "', 0, '2026-01-01T00:00:00.000Z')");
+ok('all updates are pending on an old database', count(lx_pending($old)) === 3);
+$tok = lx_login($old, ['email' => 'old@example.com', 'password' => 'old password'], 'm')['token'];
+ok('sign-in works before the database is updated', lx_auth($old, 'Bearer ' . $tok)['email'] === 'old@example.com');
+ok('settings fall back to config.php before the update', lx_load_settings($old, $cfg) === $cfg);
+ok('the updates install', lx_migrate($old) === ['001_initial', '002_plans', '003_admin']);
+ok('nothing is pending afterwards and a second press does nothing', lx_pending($old) === [] && lx_migrate($old) === []);
+ok('the old user is kept, on the Free plan', $old->query('SELECT plan, blocked FROM users')->fetch() == ['plan' => 'free', 'blocked' => 0]);
+$old->exec('DELETE FROM migrations');
+ok('running an update again is harmless', count(lx_migrate($old)) === 3);
+
+/* ---- admin panel actions */
+$pdo = fresh();
+$acfg = $cfg + ['prices' => ['pro' => ['month' => 49000, 'year' => 490000]], 'zarinpal_merchant_id' => ''];
+$tk = lx_register($pdo, $acfg, ['email' => 'u1@example.com', 'password' => 'password u1', 'deviceName' => 'Android'], 'a1')['token'];
+lx_register($pdo, $acfg, ['email' => 'u2@example.com', 'password' => 'password u2'], 'a2');
+$u1 = lx_auth($pdo, 'Bearer ' . $tk);
+lx_sync($pdo, $acfg, $u1, ['cursor' => 0, 'entries' => [card('k1', '2026-01-01T00:00:00.000Z')]]);
+$s = lx_admin_stats($pdo);
+ok('stats count users, activity and cards', $s['users'] === 2 && $s['new1'] === 2 && $s['active1'] === 2 && $s['cards'] === 1 && array_sum($s['days']) === 2 && count($s['days']) === 14);
+$r = lx_admin_action($pdo, $acfg, 'plan', ['id' => $u1['id'], 'plan' => 'pro', 'days' => 10]);
+ok('admin gives a plan', lx_plan($pdo, $u1['id'])['plan'] === 'pro' && lx_admin_stats($pdo)['pro'] === 1);
+[$rows, $total] = lx_admin_users($pdo, 'u1@', 'all', 1);
+ok('user search', $total === 1 && $rows[0]['email'] === 'u1@example.com' && (int)$rows[0]['cards'] === 1);
+ok('user filters', lx_admin_users($pdo, '', 'paid', 1)[1] === 1 && lx_admin_users($pdo, '', 'free', 1)[1] === 1 && lx_admin_users($pdo, '', 'blocked', 1)[1] === 0);
+throws('a plan needs a sensible number of days', 400, fn() => lx_admin_action($pdo, $acfg, 'plan', ['id' => $u1['id'], 'plan' => 'pro', 'days' => 0]));
+lx_admin_action($pdo, $acfg, 'block', ['id' => $u1['id']]);
+throws('a blocked user is signed out', 401, fn() => lx_auth($pdo, 'Bearer ' . $tk));
+throws('a blocked user cannot sign in', 403, fn() => lx_login($pdo, ['email' => 'u1@example.com', 'password' => 'password u1'], 'a1'));
+ok('blocked filter', lx_admin_users($pdo, '', 'blocked', 1)[1] === 1);
+lx_admin_action($pdo, $acfg, 'unblock', ['id' => $u1['id']]);
+lx_admin_action($pdo, $acfg, 'password', ['id' => $u1['id'], 'password' => 'brand new pass']);
+throws('the old password stops working', 401, fn() => lx_login($pdo, ['email' => 'u1@example.com', 'password' => 'password u1'], 'a3'));
+$tk = lx_login($pdo, ['email' => 'u1@example.com', 'password' => 'brand new pass'], 'a3')['token'];
+$d = lx_admin_user($pdo, $u1['id'])['devices'];
+lx_admin_action($pdo, $acfg, 'device', ['id' => $u1['id'], 'device' => $d[0]['id']]);
+throws('a removed device is signed out', 401, fn() => lx_auth($pdo, 'Bearer ' . $tk));
+lx_admin_action($pdo, $acfg, 'settings', ['month' => '60000', 'year' => '600000', 'merchant' => ' m-9 ', 'app_url' => 'https://x.test/app/', 'require_plan' => '1']);
+$now = lx_load_settings($pdo, $acfg);
+ok('saved settings take priority over config.php', $now['prices']['pro']['month'] === 60000 && $now['zarinpal_merchant_id'] === 'm-9' && $now['allow_registration'] === false && $now['require_plan_for_sync'] === true && $now['app_url'] === 'https://x.test/app/');
+throws('a bad price is refused', 400, fn() => lx_admin_action($pdo, $acfg, 'settings', ['month' => '5', 'year' => '600000']));
+throws('a bad address is refused', 400, fn() => lx_admin_action($pdo, $acfg, 'settings', ['month' => '60000', 'year' => '600000', 'app_url' => 'javascript:alert(1)']));
+$GLOBALS['LEXIBOX_HTTP'] = fn(string $url, array $body) => str_ends_with($url, 'request.json') ? ['data' => ['code' => 100, 'authority' => 'LOST1']] : ['data' => ['code' => 100, 'ref_id' => 5]];
+lx_checkout($pdo, $now, ['id' => $u1['id'], 'email' => 'u1@example.com'], ['plan' => 'pro', 'period' => 'month']);
+[$pays, $np] = lx_admin_payments($pdo, 'pending', 1);
+ok('pending payments are listed', $np === 1 && $pays[0]['email'] === 'u1@example.com');
+lx_admin_action($pdo, $now, 'recheck', ['payment' => $pays[0]['id']]);
+ok('checking a lost payment again confirms it', lx_admin_payments($pdo, 'paid', 1)[1] === 1 && lx_admin_stats($pdo)['revenue'] === 60000);
+throws('a confirmed payment cannot be rechecked', 400, fn() => lx_admin_action($pdo, $now, 'recheck', ['payment' => $pays[0]['id']]));
+unset($GLOBALS['LEXIBOX_HTTP']);
+throws('deleting needs the typed email', 400, fn() => lx_admin_action($pdo, $acfg, 'delete', ['id' => $u1['id'], 'confirm' => 'u2@example.com']));
+lx_admin_action($pdo, $acfg, 'delete', ['id' => $u1['id'], 'confirm' => 'u1@example.com']);
+ok('admin delete removes user and cards', lx_admin_stats($pdo)['users'] === 1 && lx_admin_stats($pdo)['cards'] === 0);
+throws('an unknown user', 404, fn() => lx_admin_action($pdo, $acfg, 'block', ['id' => 999]));
+throws('an unknown action', 400, fn() => lx_admin_action($pdo, $acfg, 'drop-tables', []));
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);
