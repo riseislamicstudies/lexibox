@@ -114,7 +114,7 @@ function lx_delete_account(PDO $pdo, array $user, array $in): void {
 /** Removes a user and everything stored for them. */
 function lx_remove_user(PDO $pdo, int $uid): void {
     $pdo->beginTransaction();
-    foreach (['entries', 'tokens', 'payments'] as $t) $pdo->prepare("DELETE FROM $t WHERE user_id = ?")->execute([$uid]);
+    foreach (['entries', 'tokens', 'payments', 'owned'] as $t) $pdo->prepare("DELETE FROM $t WHERE user_id = ?")->execute([$uid]);
     $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$uid]);
     $pdo->commit();
 }

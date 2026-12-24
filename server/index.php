@@ -7,6 +7,7 @@ require __DIR__ . '/lib/merge.php';
 require __DIR__ . '/lib/core.php';
 require __DIR__ . '/lib/billing.php';
 require __DIR__ . '/lib/settings.php';
+require __DIR__ . '/lib/store.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');            // tokens are sent in a header, not in cookies
@@ -56,6 +57,10 @@ try {
         case 'grant':    // for the owner: give a plan by hand (needs the setup_key)
             if (empty($cfg['setup_key']) || !hash_equals((string)$cfg['setup_key'], (string)($in['key'] ?? ''))) throw new ApiError(403, 'Wrong key.');
             reply(200, lx_grant($pdo, $in));
+        case 'catalog':  reply(200, lx_catalog($pdo, $cfg, $authHeader ? lx_auth($pdo, $authHeader) : null));
+        case 'download': $u = lx_auth($pdo, $authHeader); [$path, $name] = lx_download_file($pdo, $cfg, $u, (int)($_GET['id'] ?? 0), (int)($_GET['n'] ?? 0)); lx_send_file($path, $name); exit;
+        case 'buy':      $u = lx_auth($pdo, $authHeader); reply(200, lx_buy_item($pdo, $cfg, $u, $in));
+        case 'profile':  $u = lx_auth($pdo, $authHeader); reply(200, lx_set_level($pdo, $u, $in['level'] ?? null));
         case 'logout':   $u = lx_auth($pdo, $authHeader); lx_logout($pdo, $u); reply(200, ['ok' => true]);
         case 'sync':     $u = lx_auth($pdo, $authHeader); lx_require_plan($pdo, $cfg, $u, 'pro'); reply(200, lx_sync($pdo, $cfg, $u, $in));
         case 'delete-account': $u = lx_auth($pdo, $authHeader); lx_delete_account($pdo, $u, $in); reply(200, ['ok' => true]);

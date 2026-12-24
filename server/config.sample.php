@@ -26,6 +26,9 @@ return [
     // Optional: where the "back to the app" link on the payment result page goes (the web version).
     'app_url' => '',
 
+    // Optional: the folder of the store files (dictionaries and books). Default: library/ next to this file.
+    // 'library_dir' => __DIR__ . '/library',
+
     // Limits
     'max_entries_per_user' => 50000,
     'max_entries_per_request' => 1000,

@@ -84,8 +84,18 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   check('dictionary title shown', (await page.textContent('#dict-title')).includes('Test Dictionary A'));
 
   console.log('Intro tutorial');
+  await page.waitForSelector('#intro-dialog[open]');
+  check('the first start shows the full-screen introduction', (await page.textContent('#in-title')).includes('Welcome'));
+  await page.click('#in-body button[data-lang=en]');
+  await page.click('#in-body button[data-level=intermediate]');
+  check('an account is offered but not required', await page.isVisible('#in-signup') && await page.isVisible('#in-guest'));
+  await page.click('#in-guest');
+  await page.click('#in-continue');
+  await page.click('#in-start');
+  check('the introduction closes', !(await page.evaluate(() => document.getElementById('intro-dialog').open)));
+  await page.evaluate(() => document.getElementById('btn-tour').click());
   await page.waitForSelector('#tour-dialog[open]');
-  check('tutorial opens on first launch', (await page.textContent('#tour-title')) === 'Welcome');
+  check('the tutorial opens from Settings', (await page.textContent('#tour-title')) === 'Welcome');
   check('Back is hidden on the first step', await page.isHidden('#tour-back'));
   for (let i = 0; i < 5; i++) { await page.click("#tour-next"); if (i === 3) { check('the tour asks which review method to use', (await page.$$('#tour-body .mode')).length === 2 && (await page.getAttribute('#tour-body .mode.on', 'data-mode')) === 'leitner'); } if (i === 1) await shot(page, '0-tour-step3'); }
   check('last step shows the developer credit',
@@ -238,7 +248,7 @@ async function shot(page, name) { if (SHOTS) await page.waitForTimeout(700); if 
   check('offline lookup works', true);
   await page.click('.tabs button[data-tab=notebook]');
   check('notebook survives the reload', (await page.$$('#nb-list li')).length === 2);
-  check('tutorial does not come back after a reload', !(await page.evaluate(() => document.getElementById('tour-dialog').open)));
+  check('the introduction does not come back after a reload', !(await page.evaluate(() => document.getElementById('intro-dialog').open || document.getElementById('tour-dialog').open)));
   await page.click('.tabs [data-tab="settings"]');
   check('About shows developer and website', (await page.textContent('#tab-settings')).includes('Hosein Sheibah') && (await page.getAttribute('#tab-settings a[href="https://sheibah.ir"]', 'href')) === 'https://sheibah.ir');
   await page.click('#btn-tour');

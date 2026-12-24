@@ -228,7 +228,7 @@
 
   async function removeDictionary(id) {
     var e = libEntry(id);
-    if (!e || !window.confirm('Remove “' + (e.title || e.name) + '” from this device? Your notebook is not affected.')) return;
+    if (!e || !window.confirm(I18N.t('Remove “' + (e.title || e.name) + '” from this device? Your notebook is not affected.'))) return;
     try { await Store.deleteDictionary(id); } catch (err) { /* not fatal */ }
     state.dicts = state.dicts.filter(function (d) { return d.id !== id; });
     if (id === state.dictId) {
@@ -792,7 +792,7 @@
 
   async function deleteCard() {
     var ent = state.cardCtx && state.cardCtx.entry;
-    if (!ent || !window.confirm('Delete the card “' + ent.word + '”?')) return;
+    if (!ent || !window.confirm(I18N.t('Delete the card “' + ent.word + '”?'))) return;
     await Store.deleteEntry(ent.id);
     state.entries = state.entries.filter(function (e) { return e.id !== ent.id; });
     $('card-dialog').close();
@@ -1134,7 +1134,7 @@
       $('acc-sync').disabled = sync.status === 'syncing';
       var pro = a.plan === 'pro' || a.plan === 'max';
       $('acc-plan').textContent = a.plan.charAt(0).toUpperCase() + a.plan.slice(1);
-      $('acc-plan').className = 'badge' + (pro ? ' pro' : '');
+      $('acc-plan').className = 'pill' + (pro ? ' pro' : '');
       $('acc-until').textContent = pro && a.until ? 'until ' + new Date(a.until).toLocaleDateString() : '';
       $('acc-upgrade').textContent = pro ? 'Renew' : 'Upgrade';
     }
@@ -1231,8 +1231,9 @@
       await f($('acc-email').value, $('acc-pass').value, deviceName());
       $('acc-pass').value = '';
       $('acc-dialog').close();
-      if (sync.status === 'upgrade') { toast('Signed in. Syncing between devices needs the Pro plan.', 6000); openPlanDialog(); }
+      if (sync.status === 'upgrade') toast(accMode === 'in' ? 'Signed in.' : 'Account created.');
       else toast(accMode === 'in' ? 'Signed in. Your notebook is syncing.' : 'Account created. Your cards are being uploaded.');
+      Shop.signedIn();
     } catch (e) {
       err.textContent = e.message;
       err.hidden = false;
@@ -1311,18 +1312,18 @@
       accountAction(function () { return sync.syncNow().then(function () { if (sync.status === 'upgrade') openPlanDialog(); }); }, 'Syncing…', 'Synced.');
     });
     $('acc-logout').addEventListener('click', function () {
-      if (!window.confirm('Sign out on this device? Your cards stay here; they just stop syncing.')) return;
+      if (!window.confirm(I18N.t('Sign out on this device? Your cards stay here; they just stop syncing.'))) return;
       accountAction(function () { return sync.logout(); }, 'Signing out…', 'Signed out.');
     });
     $('acc-delete').addEventListener('click', function () {
-      var pw = window.prompt('This permanently deletes your account and all cards stored on the server. Cards on this device stay. Type your password to confirm:');
+      var pw = window.prompt(I18N.t('This permanently deletes your account and all cards stored on the server. Cards on this device stay. Type your password to confirm:'));
       if (!pw) return;
       accountAction(function () { return sync.deleteAccount(pw); }, 'Deleting the account…', 'Account deleted.');
     });
   }
 
   async function wipeData() {
-    if (!window.confirm('Delete ALL cards and settings from this device (and sign out)? Download a backup first if you may need them. The dictionary is kept.')) return;
+    if (!window.confirm(I18N.t('Delete ALL cards and settings from this device (and sign out)? Download a backup first if you may need them. The dictionary is kept.'))) return;
     if (sync && sync.account()) { try { await sync.logout(); } catch (e) { /* signed out locally anyway */ } renderAccount(); }
     for (var bi = 0; bi < state.books.length; bi++) { try { await Store.deleteBook(state.books[bi].id); } catch (e) { /* ignore */ } }
     state.books = []; state.bookId = null;
@@ -1621,7 +1622,7 @@
 
   async function removeBook(id) {
     var b = bookEntry(id);
-    if (!b || !window.confirm('Remove “' + b.title + '” from your library? Its reading place is forgotten.')) return;
+    if (!b || !window.confirm(I18N.t('Remove “' + b.title + '” from your library? Its reading place is forgotten.'))) return;
     try { await Store.deleteBook(id); } catch (e) { /* not fatal */ }
     state.books = state.books.filter(function (x) { return x.id !== id; });
     if (state.bookId === id) { Reader.close(); state.doc = null; state.bookId = null; syncReading(); }
@@ -1755,6 +1756,39 @@
       var name = title && title.trim() && title.trim() !== flat ? title.trim() : 'Shared text';
       await startReading(Docs.fromText(t, name), null, { sig: 'text|' + t.length + '|' + t.slice(0, 80) });
     } catch (e) { toast(e.message, 5000, true); }
+  }
+
+  /* ================================================================ store and first start (js/shop.js) */
+
+  function initShop() {
+    return Shop.init({
+      Store: Store, sync: sync, toast: toast, showProgress: showProgress, hideProgress: hideProgress, fmtSize: fmtSize,
+      openAccountDialog: openAccountDialog, openExternal: openExternal, openTour: openTour,
+      modeCards: MODE_CARDS, markModes: markModes,
+      scheduler: function () { return state.settings.scheduler; },
+      setScheduler: function (m) { saveSettings({ scheduler: m }); renderSettings(); },
+      hasDict: function (id) { return !!libEntry(id); },
+      hasBook: function (id) { return !!bookEntry(id); },
+      useDictionary: function (id) { activateDictionary(id); showTab('lookup'); },
+      openBook: function (id) { Reader.closeDrawer(); openBook(id); },
+      installDictionary: async function (files) {
+        var mdx = files.filter(function (f) { return /\.mdx$/i.test(f.name); })[0];
+        var mdds = files.filter(function (f) { return /\.mdd$/i.test(f.name); });
+        if (!mdx) throw new Error('Could not open this file.');
+        var res = await installDictionary(mdx.blob, { name: mdx.name, source: 'store', lastModified: 0 });
+        try { if (mdds.length) await installMedia(mdds, true); else if (!res.existing) await clearMedia(); }
+        catch (e) { toast('The dictionary is ready, but a media file could not be used: ' + e.message, 7000, true); await clearMedia(); }
+        toast('Dictionary ready: ' + dictName());
+        showTab('lookup');
+        return state.dictId;
+      },
+      installBook: async function (f, title, sig) {
+        var doc = await Docs.open(new File([f.blob], f.name));
+        doc.title = title;
+        await startReading(doc, null, { sig: sig });
+        return state.bookId;
+      }
+    });
   }
 
   /* ================================================================ guided demo */
@@ -1966,9 +2000,7 @@
     if (q || shared) { try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ } }
     nativeText();
     await initSync();
-    var seen = false;
-    try { seen = !!(await Store.getKV('tourSeen')); } catch (e) { /* show it */ }
-    if (!seen) openTour();
+    try { await initShop(); } catch (e) { /* the app works without it */ }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

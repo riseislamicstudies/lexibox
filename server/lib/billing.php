@@ -41,7 +41,10 @@ function lx_plans(array $cfg): array {
 
 function lx_account(PDO $pdo, array $user): array {
     $p = lx_plan($pdo, $user['id']);
-    return ['email' => $user['email'], 'plan' => $p['plan'], 'until' => $p['until'], 'expired' => $p['expired']];
+    $level = null;
+    try { $st = $pdo->prepare('SELECT level FROM users WHERE id = ?'); $st->execute([$user['id']]); $level = $st->fetchColumn() ?: null; }
+    catch (PDOException $e) { /* database not updated yet */ }
+    return ['email' => $user['email'], 'plan' => $p['plan'], 'until' => $p['until'], 'expired' => $p['expired'], 'level' => $level];
 }
 
 /** POST JSON to the gateway; tests replace this with $GLOBALS['LEXIBOX_HTTP']. */
@@ -74,6 +77,14 @@ function lx_checkout(PDO $pdo, array $cfg, array $user, array $in): array {
     $amount = $cfg['prices'][$plan][$period] ?? null;
     if (!is_int($amount) || $amount < 1000) throw new ApiError(400, 'This plan cannot be bought.');
     if (empty($cfg['zarinpal_merchant_id'])) throw new ApiError(503, 'Payments are not set up yet.');
+    [$url, $authority] = lx_gateway_start($cfg, $user, $amount, 'LexiBox ' . strtoupper($plan) . ' - ' . ($period === 'year' ? '1 year' : '1 month'));
+    $pdo->prepare('INSERT INTO payments (user_id, plan, period, amount, authority, status, created_at) VALUES (?,?,?,?,?,?,?)')
+        ->execute([$user['id'], $plan, $period, $amount, $authority, 'pending', lx_now()]);
+    return ['url' => $url];
+}
+
+/** Asks Zarinpal for a payment page. Returns [page address, authority]. */
+function lx_gateway_start(array $cfg, array $user, int $amount, string $description): array {
     $api = rtrim((string)($cfg['zarinpal_api'] ?? 'https://payment.zarinpal.com'), '/');
     $pay = rtrim((string)($cfg['zarinpal_pay'] ?? 'https://payment.zarinpal.com/pg/StartPay'), '/');
     $res = lx_post_json($api . '/pg/v4/payment/request.json', [
@@ -81,7 +92,7 @@ function lx_checkout(PDO $pdo, array $cfg, array $user, array $in): array {
         'amount' => $amount,
         'currency' => 'IRT',
         'callback_url' => lx_public_url($cfg) . '/index.php?r=pay-return',
-        'description' => 'LexiBox ' . strtoupper($plan) . ' - ' . ($period === 'year' ? '1 year' : '1 month'),
+        'description' => $description,
         'metadata' => ['email' => $user['email']],
     ]);
     $data = is_array($res['data'] ?? null) ? $res['data'] : [];
@@ -89,9 +100,19 @@ function lx_checkout(PDO $pdo, array $cfg, array $user, array $in): array {
         throw new ApiError(502, 'The payment gateway refused the request. Try again later.');
     }
     $authority = (string)$data['authority'];
-    $pdo->prepare('INSERT INTO payments (user_id, plan, period, amount, authority, status, created_at) VALUES (?,?,?,?,?,?,?)')
-        ->execute([$user['id'], $plan, $period, $amount, $authority, 'pending', lx_now()]);
-    return ['url' => $pay . '/' . rawurlencode($authority)];
+    return [$pay . '/' . rawurlencode($authority), $authority];
+}
+
+/** Buying one dictionary or book. */
+function lx_buy_item(PDO $pdo, array $cfg, array $user, array $in): array {
+    $item = lx_item($pdo, (int)($in['item'] ?? 0));
+    if (!$item || !(int)$item['active'] || (int)$item['price'] < 1000) throw new ApiError(400, 'This item cannot be bought.');
+    if (lx_owns($pdo, $user['id'], (int)$item['id'])) throw new ApiError(409, 'You already have this item.');
+    if (empty($cfg['zarinpal_merchant_id'])) throw new ApiError(503, 'Payments are not set up yet.');
+    [$url, $authority] = lx_gateway_start($cfg, $user, (int)$item['price'], 'LexiBox: ' . $item['title']);
+    $pdo->prepare('INSERT INTO payments (user_id, plan, period, amount, authority, status, created_at, item_id) VALUES (?,?,?,?,?,?,?,?)')
+        ->execute([$user['id'], 'item', 'once', (int)$item['price'], $authority, 'pending', lx_now(), (int)$item['id']]);
+    return ['url' => $url];
 }
 
 /**
@@ -125,9 +146,12 @@ function lx_pay_return(PDO $pdo, array $cfg, array $query): array {
     $pdo->beginTransaction();
     $n = $pdo->prepare("UPDATE payments SET status = 'paid', ref_id = ?, paid_at = ? WHERE id = ? AND status = 'pending'");
     $n->execute([$ref, lx_now(), $p['id']]);
-    if ($n->rowCount() === 1) lx_set_plan($pdo, (int)$p['user_id'], (string)$p['plan'], $p['period'] === 'year' ? 365 : 30);
+    if ($n->rowCount() === 1) {
+        if ($p['plan'] === 'item') lx_give_item($pdo, (int)$p['user_id'], (int)$p['item_id'], 'buy');
+        else lx_set_plan($pdo, (int)$p['user_id'], (string)$p['plan'], $p['period'] === 'year' ? 365 : 30);
+    }
     $pdo->commit();
-    return ['ok' => true, 'message' => 'Payment confirmed. Your plan is active.', 'ref' => $ref];
+    return ['ok' => true, 'message' => 'Payment confirmed.', 'ref' => $ref];
 }
 
 /** The page the customer sees after paying (a browser page, not the app). */
@@ -139,7 +163,7 @@ function lx_pay_page(array $cfg, array $r): string {
         . '<title>LexiBox</title><body style="font-family:system-ui,Tahoma,sans-serif;max-width:420px;margin:12vh auto;padding:0 20px;text-align:center">'
         . '<div style="font-size:56px">' . ($ok ? '✅' : '⚠️') . '</div>'
         . '<h2>' . ($ok ? 'پرداخت موفق بود' : 'پرداخت انجام نشد') . '</h2>'
-        . '<p>' . ($ok ? 'اشتراک شما فعال شد. به برنامه‌ی LexiBox برگردید؛ چند ثانیه بعد خودکار به‌روز می‌شود.' : 'اگر مبلغی کسر شده باشد، تا ۷۲ ساعت به حساب شما برمی‌گردد.') . '</p>'
+        . '<p>' . ($ok ? 'خرید شما ثبت شد. به برنامه‌ی LexiBox برگردید؛ چند ثانیه بعد خودکار به‌روز می‌شود.' : 'اگر مبلغی کسر شده باشد، تا ۷۲ ساعت به حساب شما برمی‌گردد.') . '</p>'
         . $ref . $app . '</body></html>';
 }
 

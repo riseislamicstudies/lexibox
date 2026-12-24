@@ -64,7 +64,49 @@
       });
     };
     api.account = function () {
-      return cfg ? { server: cfg.server, email: cfg.email, lastSync: cfg.lastSync || null, plan: cfg.plan || 'free', until: cfg.until || null } : null;
+      return cfg ? { server: cfg.server, email: cfg.email, lastSync: cfg.lastSync || null, plan: cfg.plan || 'free', until: cfg.until || null, level: cfg.level || null } : null;
+    };
+    function expired(err) {
+      return forget().then(function () { setStatus('off', 'Your sign-in expired. Please sign in again.'); throw err; });
+    }
+    // A request that works with or without an account (the store list).
+    api.request = function (route, body, server) {
+      var token = cfg ? cfg.token : null;
+      return call(route, body, token, cfg ? cfg.server : cleanServer(server)).catch(function (err) {
+        if (err.status === 401 && token) return expired(err);
+        throw err;
+      });
+    };
+    // One file of a store item, as a Blob. onProgress gets the number of bytes received so far.
+    api.download = function (id, n, onProgress) {
+      if (!cfg) return Promise.reject(new Error('You are not signed in.'));
+      var url = cfg.server + '/index.php?r=download&id=' + encodeURIComponent(id) + '&n=' + encodeURIComponent(n);
+      return doFetch(url, { headers: { Authorization: 'Bearer ' + cfg.token } }).then(function (res) {
+        if (!res.ok) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            var err = new Error(data.error || ('Server answered ' + res.status));
+            err.status = res.status;
+            if (res.status === 401) return expired(err);
+            throw err;
+          });
+        }
+        if (!res.body || !res.body.getReader) return res.blob();
+        var reader = res.body.getReader(), parts = [], got = 0;
+        function pump() {
+          return reader.read().then(function (r) {
+            if (r.done) return new Blob(parts);
+            parts.push(r.value); got += r.value.length;
+            if (onProgress) onProgress(got);
+            return pump();
+          });
+        }
+        return pump();
+      });
+    };
+    api.setLevel = function (level) {
+      if (!cfg) return Promise.resolve();
+      cfg.level = level;
+      return save().then(function () { return call('profile', { level: level }, cfg.token); });
     };
 
     // Ask the server which plan this account has now (it may have been bought on another device).
@@ -72,7 +114,7 @@
       if (!cfg) return Promise.reject(new Error('You are not signed in.'));
       return call('me', {}, cfg.token).then(function (r) {
         var changed = (cfg.plan || 'free') !== r.plan;
-        cfg.plan = r.plan; cfg.until = r.until || null;
+        cfg.plan = r.plan; cfg.until = r.until || null; cfg.level = r.level || cfg.level || null;
         return save().then(function () {
           if (changed && api.onPlan) api.onPlan(r.plan);
           if (r.plan !== 'free' && api.status === 'upgrade') return api.syncNow().then(function () { return r; });

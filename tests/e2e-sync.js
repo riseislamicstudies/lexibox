@@ -33,9 +33,8 @@ function check(name, ok) { if (ok) { passed++; console.log('  ok   ' + name); } 
     await page.goto(base);
     await page.evaluate(() => localStorage.setItem('x', '1'));
     await page.waitForFunction(() => document.getElementById('tour-title') !== null);
-    const skip = await page.$('#tour-skip, #tour-close');
-    if (skip) await skip.click().catch(() => {});
-    await page.evaluate(() => { const d = document.getElementById('tour-dialog'); if (d && d.open) d.close(); });
+    await page.waitForSelector('#intro-dialog[open]');
+    await page.evaluate(() => document.getElementById('intro-dialog').close());
     return page;
   }
   async function signIn(page, mode) {
@@ -70,7 +69,9 @@ function check(name, ok) { if (ok) { passed++; console.log('  ok   ' + name); } 
     await A.evaluate(() => Store.putEntry({ id: 'ui1', word: 'zebra', box: 1, due: '2026-01-01', reps: 0, lapses: 0, learned: false, fsrs: null, lastReview: null, created: '2026-01-01T00:00:00.000Z', updated: '2026-01-01T00:00:00.000Z', history: [], context: '', definition: '' }));
     await signIn(A, 'register');
     check('register works and shows the account', (await A.textContent('#acc-who')) === 'ui@example.com' && (await A.textContent('#acc-avatar')) === 'U');
-    check('a Free account is told that sync needs Pro', await A.waitForSelector('#plan-dialog[open]', { timeout: 10000 }).then(() => true, () => false));
+    await A.waitForFunction(() => /Pro/.test(document.getElementById('acc-status').textContent), null, { timeout: 10000 });
+    check('a Free account is told that sync needs Pro, without a pop-up', !(await A.evaluate(() => document.getElementById('plan-dialog').open)));
+    await A.click('#acc-upgrade');
     check('the plans show Free, Pro and Max (coming soon)', /Free/.test(await A.textContent('#plan-free')) && /Pro/.test(await A.textContent('#plan-pro')) && /Coming soon/.test(await A.textContent('#plan-max')));
     await A.waitForFunction(() => document.getElementById('pd-price').textContent === '49,000', null, { timeout: 10000 });
     check('the Pro price comes from the server', true);

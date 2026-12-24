@@ -3,7 +3,7 @@
 // Sign in with "admin_password" from config.php, or with "setup_key" when that is not set.
 declare(strict_types=1);
 
-foreach (['core', 'merge', 'billing', 'settings', 'migrate', 'admin'] as $lib) require __DIR__ . '/../lib/' . $lib . '.php';
+foreach (['core', 'merge', 'billing', 'settings', 'migrate', 'store', 'admin'] as $lib) require __DIR__ . '/../lib/' . $lib . '.php';
 
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
@@ -41,7 +41,7 @@ function when(?string $iso, bool $time = false): string {
 function page(string $title, string $body, bool $signedIn = true, string $current = ''): void {
     $nav = '';
     if ($signedIn) {
-        foreach (['home' => 'آمار', 'users' => 'کاربران', 'payments' => 'پرداخت‌ها', 'settings' => 'تنظیمات', 'updates' => 'آپدیت'] as $p => $t) {
+        foreach (['home' => 'آمار', 'users' => 'کاربران', 'store' => 'فروشگاه', 'payments' => 'پرداخت‌ها', 'settings' => 'تنظیمات', 'updates' => 'آپدیت'] as $p => $t) {
             $nav .= '<a href="?p=' . $p . '"' . ($p === $current ? ' class="on"' : '') . '>' . $t . '</a>';
         }
         $nav = '<nav>' . $nav . '</nav>';
@@ -59,8 +59,8 @@ a{color:var(--accent)}.box{background:var(--panel);border:1px solid var(--line);
 .stat b{display:block;font-size:1.35rem}.stat small,.muted{color:var(--muted);font-size:.84rem}
 .row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}.row:first-of-type{border-top:0}
 .tag{display:inline-block;padding:0 8px;border-radius:999px;border:1px solid var(--line);font-size:.78rem}.tag.good{color:var(--good);border-color:var(--good)}.tag.bad{color:var(--bad);border-color:var(--bad)}
-input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;max-width:100%}
-input[type=checkbox]{width:18px;height:18px}label{display:block;margin:8px 0}label>input:not([type=checkbox]),label>select{display:block;width:100%}
+textarea,input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;max-width:100%}
+input[type=checkbox]{width:18px;height:18px}label{display:block;margin:8px 0}label>input:not([type=checkbox]),label>select,label>textarea{display:block;width:100%}
 button{background:var(--accent);color:var(--on);border-color:var(--accent);cursor:pointer}button.plain{background:none;color:var(--accent)}button.danger{background:none;color:var(--bad);border-color:var(--bad)}
 form.inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.msg{border-radius:12px;padding:10px 12px;margin:10px 0;border:1px solid var(--good);color:var(--good)}.msg.err{border-color:var(--bad);color:var(--bad)}
 .bars{display:flex;gap:4px;align-items:flex-end;height:90px;direction:ltr}.bars div{flex:1;text-align:center;font-size:.7rem;color:var(--muted)}.bars i{display:block;background:var(--accent);border-radius:4px 4px 0 0;min-height:2px}
@@ -138,6 +138,7 @@ if (!$signedIn) {
 $p = (string)($_GET['p'] ?? 'home');
 $id = (int)($_GET['id'] ?? 0);
 
+if ($post && !$_POST && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) go('?p=store', 'فایل از حد مجاز آپلود هاست بزرگ‌تر است. آن را با File Manager در پوشه‌ی library بگذارید.', true);
 if ($post) {
     $back = '?p=' . rawurlencode($p) . ($id ? '&id=' . $id : '');
     if (!$csrfOk) go($back, 'صفحه قدیمی بود. دوباره امتحان کنید.', true);
@@ -148,8 +149,9 @@ if ($post) {
             $done = lx_migrate($pdo);
             go($back, $done ? 'آپدیت‌ها نصب شد: ' . implode('، ', $done) : 'دیتابیس از قبل به‌روز است.');
         }
+        if ($action === 'upload') go($back, lx_admin_upload($cfg, $_FILES['file'] ?? []));
         $msg = lx_admin_action($pdo, lx_load_settings($pdo, $cfg), $action, $_POST);
-        go($action === 'delete' ? '?p=users' : $back, $msg);
+        go($action === 'delete' ? '?p=users' : ($action === 'item-delete' ? '?p=store' : $back), $msg);
     } catch (ApiError $e) {
         go($back, $e->getMessage(), true);
     } catch (Throwable $e) {
@@ -175,6 +177,7 @@ function button(string $csrf, string $action, string $label, array $fields = [],
 function statBox(string $label, string $value, string $sub = ''): string {
     return '<div class="stat"><small>' . h($label) . '</small><b>' . $value . '</b><small>' . h($sub) . '</small></div>';
 }
+function size($b): string { return '<span dir="ltr">' . ($b >= 1048576 ? number_format($b / 1048576, 1) . ' MB' : number_format(max(1, $b / 1024)) . ' KB') . '</span>'; }
 function planTag(array $u): string {
     $active = $u['plan'] !== 'free' && $u['plan_until'] > lx_now();
     $t = $active ? '<span class="tag good">' . h(ucfirst($u['plan'])) . '</span>' : '<span class="tag">Free</span>';
@@ -183,8 +186,9 @@ function planTag(array $u): string {
 function paymentRow(array $r, string $csrf, bool $who): string {
     $names = ['paid' => ['موفق', 'good'], 'pending' => ['در انتظار', ''], 'failed' => ['ناموفق', 'bad']];
     [$label, $cls] = $names[$r['status']] ?? [$r['status'], ''];
+    $what = $r['plan'] === 'item' ? 'دیکشنری/کتاب' : h(ucfirst($r['plan'])) . ' ' . ($r['period'] === 'year' ? 'سالانه' : 'ماهانه');
     return '<div class="row"><div>' . ($who && isset($r['email']) ? '<a class="ltr" href="?p=user&id=' . (int)$r['user_id'] . '">' . h($r['email']) . '</a><br>' : '')
-        . '<b>' . num($r['amount']) . '</b> تومان · ' . h(ucfirst($r['plan'])) . ' ' . ($r['period'] === 'year' ? 'سالانه' : 'ماهانه')
+        . '<b>' . num($r['amount']) . '</b> تومان · ' . $what
         . '<br><span class="muted">' . when($r['created_at'], true) . ($r['ref_id'] ? ' · کد پیگیری ' . h($r['ref_id']) : '') . '</span></div>'
         . '<div><span class="tag ' . $cls . '">' . h($label) . '</span> '
         . ($r['status'] === 'pending' ? button($csrf, 'recheck', 'بررسی دوباره', ['payment' => $r['id']], 'plain') : '') . '</div></div>';
@@ -197,6 +201,7 @@ function pager(int $total, int $page, string $base): string {
 }
 
 $n = max(1, (int)($_GET['n'] ?? 1));
+$levels = ['beginner' => 'مبتدی', 'intermediate' => 'متوسط', 'advanced' => 'پیشرفته'];
 $body = '';
 
 if ($p === 'updates') {
@@ -236,9 +241,15 @@ if ($p === 'updates') {
     $pays = '';
     foreach ($u['payments'] as $r) $pays .= paymentRow($r, $csrf, false);
     $hid = $csrf . '<input type="hidden" name="id" value="' . $id . '">';
+    $items = '';
+    foreach ($u['items'] as $i) $items .= '<div class="row"><div>' . h($i['title']) . ' <span class="muted">' . ($i['source'] === 'buy' ? 'خریده' : 'هدیه') . '</span></div>' . button($csrf, 'take', 'گرفتن', ['id' => $id, 'item' => $i['id']], 'plain') . '</div>';
+    $allItems = '';
+    foreach (lx_all($pdo, 'SELECT id, title FROM items WHERE price > 0 ORDER BY sort, id') as $i) $allItems .= '<option value="' . (int)$i['id'] . '">' . h($i['title']) . '</option>';
     $body = '<h1 class="ltr">' . h($u['email']) . '</h1><div class="box">' . planTag($u)
         . ($u['plan'] !== 'free' ? ' <span class="muted">تا ' . when($u['plan_until']) . '</span>' : '')
-        . '<br><span class="muted">' . num($u['cards']) . ' کارت همگام‌شده · عضویت ' . when($u['created_at'], true) . '</span></div>'
+        . '<br><span class="muted">' . num($u['cards']) . ' کارت همگام‌شده · عضویت ' . when($u['created_at'], true) . ' · سطح: ' . ($levels[$u['level']] ?? '—') . '</span></div>'
+        . '<div class="box"><h2>دیکشنری‌ها و کتاب‌ها</h2>' . $items
+        . ($allItems ? '<form method="post" class="inline">' . $hid . '<input type="hidden" name="action" value="give"><select name="item">' . $allItems . '</select><button>دادن به کاربر</button></form>' : '<p class="muted">فروشگاه خالی است.</p>') . '</div>'
         . '<div class="box"><h2>تغییر پلن</h2><form method="post" class="inline">' . $hid . '<input type="hidden" name="action" value="plan">'
         . '<select name="plan"><option value="pro">Pro</option><option value="max">Max</option><option value="free">Free (گرفتن اشتراک)</option></select>'
         . '<input type="number" name="days" value="30" min="1" max="3650" dir="ltr" style="width:90px"> روز <button>اعمال</button></form>'
@@ -255,6 +266,49 @@ if ($p === 'updates') {
         . '<form method="post" class="inline">' . $hid . '<input type="hidden" name="action" value="delete"><input name="confirm" dir="ltr" required autocomplete="off" placeholder="email"><button class="danger">حذف کاربر</button></form></div>';
     $title = 'کاربر';
     $p = 'users';
+} elseif ($p === 'store' || $p === 'item') {
+    $lib = lx_library_files($cfg);
+    $levelOptions = function (string $sel) use ($levels) {
+        $o = '';
+        foreach (['any' => 'همه‌ی سطح‌ها'] + $levels as $k => $t) $o .= '<option value="' . $k . '"' . ($k === $sel ? ' selected' : '') . '>' . $t . '</option>';
+        return $o;
+    };
+    $fields = fn(array $i) => '<label>عنوان<input name="title" required maxlength="200" value="' . h($i['title']) . '"></label>'
+        . '<label>توضیح کوتاه<textarea name="description" rows="3" maxlength="2000">' . h($i['description']) . '</textarea></label>'
+        . '<label>سطح<select name="level">' . $levelOptions($i['level']) . '</select></label>'
+        . '<label>قیمت به تومان (۰ = رایگان)<input type="number" name="price" min="0" dir="ltr" value="' . (int)$i['price'] . '" required></label>'
+        . '<label>ترتیب نمایش (کوچک‌تر = بالاتر)<input type="number" name="sort" dir="ltr" value="' . (int)$i['sort'] . '"></label>'
+        . '<label><input type="checkbox" name="active" value="1"' . ($i['active'] ? ' checked' : '') . '> در فروشگاه نمایش داده شود</label>';
+    if ($p === 'item') {
+        $i = lx_item($pdo, $id);
+        if (!$i) go('?p=store', 'این مورد پیدا نشد.', true);
+        $files = '';
+        foreach ($i['files'] as $f) $files .= '<div class="row"><span class="ltr">' . h($f) . '</span>' . (isset($lib[$f]) ? '<span class="muted">' . size($lib[$f]) . '</span>' : '<span class="tag bad">فایل نیست</span>') . '</div>';
+        $body = '<h1>' . h($i['title']) . '</h1><form method="post" class="box">' . $csrf . '<input type="hidden" name="action" value="item"><input type="hidden" name="item" value="' . $id . '">' . $fields($i) . '<button>ذخیره</button></form>'
+            . '<div class="box"><h2>فایل‌ها</h2>' . $files . '</div>' . button($csrf, 'item-delete', 'حذف از فروشگاه', ['item' => $id], 'danger')
+            . '<p class="muted">برای پنهان‌کردن موقت، فقط تیک «نمایش» را بردارید. حذف، مالکیت خریداران را هم پاک می‌کند.</p>';
+        $title = 'ویرایش';
+    } else {
+        $list = '';
+        $used = [];
+        foreach (lx_all($pdo, 'SELECT i.*, (SELECT COUNT(*) FROM owned o WHERE o.item_id = i.id) AS owners FROM items i ORDER BY sort, id') as $i) {
+            $files = json_decode($i['files'], true) ?: [];
+            foreach ($files as $f) $used[$f] = true;
+            $missing = array_filter($files, fn($f) => !isset($lib[$f]));
+            $list .= '<div class="row"><div><a href="?p=item&id=' . (int)$i['id'] . '">' . h($i['title']) . '</a><br><span class="muted">' . ($i['type'] === 'dict' ? 'دیکشنری' : 'کتاب') . ' · ' . ($levels[$i['level']] ?? 'همه‌ی سطح‌ها')
+                . ($i['price'] > 0 ? ' · ' . num($i['owners']) . ' خریدار' : '') . '</span></div><div>' . ($i['price'] > 0 ? '<b>' . num($i['price']) . '</b> تومان' : '<span class="tag good">رایگان</span>')
+                . (!$i['active'] ? ' <span class="tag">پنهان</span>' : '') . ($missing ? ' <span class="tag bad">فایل نیست</span>' : '') . '</div></div>';
+        }
+        $free = '';
+        foreach ($lib as $f => $sz) if (!isset($used[$f]) && !str_ends_with(strtolower($f), '.mdd')) $free .= '<option value="' . h($f) . '">' . h($f) . ' (' . size($sz) . ')</option>';
+        $body = '<h1>فروشگاه</h1><div class="box">' . ($list ?: '<p class="muted">هنوز چیزی در فروشگاه نیست.</p>') . '</div>'
+            . '<div class="box"><h2>۱. آپلود فایل</h2><form method="post" enctype="multipart/form-data" class="inline">' . $csrf . '<input type="hidden" name="action" value="upload"><input type="file" name="file" required><button>آپلود</button></form>'
+            . '<p class="muted">حداکثر آپلود این هاست: <span class="ltr">' . h(ini_get('upload_max_filesize')) . '</span>. فایل‌های بزرگ‌تر را با File Manager در پوشه‌ی <span class="ltr">api/library</span> بگذارید. فایل‌های .mdd دیکشنری را هم‌نام فایل .mdx بگذارید.</p></div>'
+            . '<div class="box"><h2>۲. افزودن به فروشگاه</h2>' . ($free ? '<form method="post">' . $csrf . '<input type="hidden" name="action" value="item"><label>فایل<select name="file" dir="ltr">' . $free . '</select></label>'
+                . $fields(['title' => '', 'description' => '', 'level' => 'any', 'price' => 0, 'sort' => 0, 'active' => 1]) . '<button>افزودن</button></form>' : '<p class="muted">فایل تازه‌ای در پوشه‌ی library نیست.</p>') . '</div>';
+        $title = 'فروشگاه';
+    }
+    $p = 'store';
 } elseif ($p === 'payments') {
     $status = (string)($_GET['f'] ?? 'all');
     [$rows, $total] = lx_admin_payments($pdo, $status, $n);

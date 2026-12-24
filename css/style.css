@@ -545,8 +545,8 @@ body.bar-mode #entry-wrap { background: var(--panel); border: 1px solid var(--li
 /* plans */
 .plan-row { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; }
 .plan-row .spacer, .dialog-actions .spacer { flex: 1; }
-.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--line); color: var(--text); font-size: .74rem; font-weight: 600; vertical-align: middle; }
-.badge.pro { background: var(--accent); color: var(--accent-text); }
+.pill { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--line); color: var(--text); font-size: .74rem; font-weight: 600; vertical-align: middle; }
+.pill.pro { background: var(--accent); color: var(--accent-text); }
 button.small { padding: 6px 12px; font-size: .84rem; }
 #plan-dialog { max-width: min(760px, 94vw); }
 .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 12px 0; }
@@ -558,3 +558,39 @@ button.small { padding: 6px 12px; font-size: .84rem; }
 .plan .price small { color: var(--muted); font-size: .76rem; }
 .plan .perks { flex: 1; }
 .plan button { margin-top: 8px; }
+
+/* full screen dialogs: first start and store */
+dialog.full { width: 100%; max-width: 100%; height: 100%; height: 100dvh; max-height: 100%; max-height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--bg); color: var(--text); overflow-y: auto; }
+.intro, .shop { max-width: 520px; margin: 0 auto; padding: max(20px, env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom)); }
+.intro { min-height: 100%; display: flex; flex-direction: column; justify-content: center; text-align: center; gap: 10px; }
+.intro-mark { width: 72px; height: 72px; margin: 6px auto; border-radius: 22px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; }
+.intro-mark svg { width: 40px; height: 40px; }
+.intro h2 { font: 600 1.6rem/1.35 var(--serif); }
+.intro .lead { color: var(--muted); margin: 0; }
+.intro-body { display: grid; gap: 10px; margin-top: 8px; }
+.intro-body button { min-height: 48px; border-radius: 16px; }
+.intro-body button.pick { display: block; text-align: start; padding: 12px 16px; border: 1px solid var(--line-strong); background: var(--panel); }
+.intro-body button.pick b { display: block; }
+.intro-body button.pick small { color: var(--muted); }
+.intro-body button.pick.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.intro-body .modes { text-align: start; }
+.shop-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.shop h4 { margin: 18px 0 6px; font-size: .9rem; color: var(--muted); }
+.shop-card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 14px; margin-bottom: 10px; display: grid; gap: 6px; }
+.shop-name { font: 600 1.05rem var(--serif); overflow-wrap: anywhere; }
+.shop-desc { margin: 0; font-size: .86rem; color: var(--muted); white-space: pre-line; }
+.shop-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: .8rem; color: var(--muted); }
+.shop-card button { justify-self: start; }
+select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; padding: 9px 10px; width: 100%; }
+
+/* Persian interface: the page mirrors, English content stays left to right */
+[dir="rtl"] body { font-family: "Vazirmatn", "Noto Naskh Arabic", "Segoe UI", Tahoma, var(--font); }
+[dir="rtl"] #entry-view, [dir="rtl"] #entry-word, [dir="rtl"] #raw-wrap pre, [dir="rtl"] #reader, [dir="rtl"] #suggest, [dir="rtl"] #toc-list { direction: ltr; text-align: left; }
+[dir="rtl"] .rv-def, [dir="rtl"] .rv-ctx, [dir="rtl"] .rv-back-ctx, [dir="rtl"] .rv-word, [dir="rtl"] .snip, [dir="rtl"] .lib-name, [dir="rtl"] .shop-name, [dir="rtl"] .shop-desc { unicode-bidi: plaintext; }
+[dir="rtl"] #q, [dir="rtl"] input[type=email], [dir="rtl"] input[type=password], [dir="rtl"] #cd-word, [dir="rtl"] #cd-def, [dir="rtl"] #cd-ctx, [dir="rtl"] #od-text { unicode-bidi: plaintext; }
+[dir="rtl"] .perks li::before { margin-right: 0; margin-left: 8px; }
+[dir="rtl"] .tabs .tab-ind { display: none; }
+[dir="rtl"] .tabs button.active { color: var(--accent); }
+#shop-dialog .seg { grid-template-columns: 1fr 1fr 1fr; }
+[dir="rtl"] .seg button + button { border-left: 0; }
+[dir="rtl"] #dict-info dd { unicode-bidi: plaintext; text-align: right; }

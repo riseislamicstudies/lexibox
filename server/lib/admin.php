@@ -71,6 +71,8 @@ function lx_admin_user(PDO $pdo, int $id): ?array {
     return $u[0] + [
         'cards'    => (int)lx_one($pdo, 'SELECT COUNT(*) FROM entries WHERE user_id = ? AND deleted_at IS NULL', [$id]),
         'devices'  => lx_all($pdo, 'SELECT id, device_name, created_at, last_used FROM tokens WHERE user_id = ? ORDER BY last_used DESC', [$id]),
+        'level'    => (string)lx_one($pdo, 'SELECT level FROM users WHERE id = ?', [$id]),
+        'items'    => lx_all($pdo, 'SELECT i.id, i.title, i.type, o.source FROM owned o JOIN items i ON i.id = o.item_id WHERE o.user_id = ? ORDER BY o.created_at DESC', [$id]),
         'payments' => lx_all($pdo, 'SELECT * FROM payments WHERE user_id = ? ORDER BY id DESC', [$id]),
     ];
 }
@@ -89,7 +91,7 @@ function lx_admin_payments(PDO $pdo, string $status, int $page): array {
 function lx_admin_action(PDO $pdo, array $cfg, string $action, array $in): string {
     $id = (int)($in['id'] ?? 0);
     $user = null;
-    if (in_array($action, ['plan', 'block', 'unblock', 'signout', 'device', 'password', 'delete'], true)) {
+    if (in_array($action, ['plan', 'block', 'unblock', 'signout', 'device', 'password', 'delete', 'give', 'take'], true)) {
         $user = lx_admin_user($pdo, $id);
         if (!$user) throw new ApiError(404, 'این کاربر پیدا نشد.');
     }
@@ -101,6 +103,20 @@ function lx_admin_action(PDO $pdo, array $cfg, string $action, array $in): strin
             if ($plan !== 'free' && ($days < 1 || $days > 3650)) throw new ApiError(400, 'تعداد روز باید بین ۱ و ۳۶۵۰ باشد.');
             lx_grant($pdo, ['email' => $user['email'], 'plan' => $plan, 'days' => $days]);
             return 'پلن کاربر تغییر کرد.';
+        case 'give':
+            $item = lx_item($pdo, (int)($in['item'] ?? 0));
+            if (!$item) throw new ApiError(404, 'این مورد پیدا نشد.');
+            lx_give_item($pdo, $id, (int)$item['id'], 'grant');
+            return '«' . $item['title'] . '» به کاربر داده شد.';
+        case 'take':
+            $pdo->prepare('DELETE FROM owned WHERE user_id = ? AND item_id = ?')->execute([$id, (int)($in['item'] ?? 0)]);
+            return 'از کاربر گرفته شد.';
+        case 'item':        // add (no id) or edit a store item
+            return lx_admin_save_item($pdo, $cfg, $in);
+        case 'item-delete':
+            $pdo->prepare('DELETE FROM owned WHERE item_id = ?')->execute([(int)($in['item'] ?? 0)]);
+            $pdo->prepare('DELETE FROM items WHERE id = ?')->execute([(int)($in['item'] ?? 0)]);
+            return 'از فروشگاه حذف شد. فایل‌هایش روی سرور مانده‌اند.';
         case 'block':
             $pdo->prepare('UPDATE users SET blocked = 1 WHERE id = ?')->execute([$id]);
             $signout();
@@ -151,4 +167,67 @@ function lx_admin_action(PDO $pdo, array $cfg, string $action, array $in): strin
             return 'تنظیمات ذخیره شد.';
     }
     throw new ApiError(400, 'کار ناشناخته.');
+}
+
+/** Files in the library folder: name => size. */
+function lx_library_files(array $cfg): array {
+    $out = [];
+    foreach (scandir(lx_library_dir($cfg)) ?: [] as $f) {
+        if (lx_safe_name($f) && is_file(lx_library_dir($cfg) . '/' . $f)) $out[$f] = filesize(lx_library_dir($cfg) . '/' . $f);
+    }
+    return $out;
+}
+
+/** Creates or changes an item. 'file' is the dictionary (.mdx) or book; its .mdd files are found by name. */
+function lx_admin_save_item(PDO $pdo, array $cfg, array $in): string {
+    $id = (int)($in['item'] ?? 0);
+    $old = $id ? lx_item($pdo, $id) : null;
+    if ($id && !$old) throw new ApiError(404, 'این مورد پیدا نشد.');
+    $title = trim((string)($in['title'] ?? ''));
+    $desc = trim((string)($in['description'] ?? ''));
+    $level = (string)($in['level'] ?? 'any');
+    $price = (int)($in['price'] ?? 0);
+    if ($title === '' || mb_strlen($title) > 200) throw new ApiError(400, 'عنوان را بنویسید (حداکثر ۲۰۰ نویسه).');
+    if (mb_strlen($desc) > 2000) throw new ApiError(400, 'توضیح خیلی بلند است.');
+    if ($level !== 'any' && !in_array($level, LX_LEVELS, true)) throw new ApiError(400, 'سطح نادرست است.');
+    if ($price !== 0 && ($price < 1000 || $price > 100000000)) throw new ApiError(400, 'قیمت باید ۰ (رایگان) یا حداقل ۱۰۰۰ تومان باشد.');
+    if ($old) {
+        $files = $old['files'];
+        $type = $old['type'];
+    } else {
+        $have = lx_library_files($cfg);
+        $file = (string)($in['file'] ?? '');
+        if (!isset($have[$file])) throw new ApiError(400, 'فایل را انتخاب کنید.');
+        $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+        if ($ext === 'mdd') throw new ApiError(400, 'فایل اصلی دیکشنری .mdx است.');
+        $type = $ext === 'mdx' ? 'dict' : 'book';
+        $files = [$file];
+        if ($type === 'dict') {
+            $base = mb_strtolower(pathinfo($file, PATHINFO_FILENAME));
+            foreach (array_keys($have) as $f) {     // name.mdd, name.1.mdd, ...
+                if (preg_match('/^' . preg_quote($base, '/') . '(\.\d+)?\.mdd$/u', mb_strtolower($f))) $files[] = $f;
+            }
+        }
+    }
+    $row = [$type, $title, $desc, $level, $price, json_encode($files, JSON_UNESCAPED_UNICODE), !empty($in['active']) ? 1 : 0, (int)($in['sort'] ?? 0)];
+    if ($old) {
+        $pdo->prepare('UPDATE items SET type = ?, title = ?, description = ?, level = ?, price = ?, files = ?, active = ?, sort = ? WHERE id = ?')->execute(array_merge($row, [$id]));
+        return 'ذخیره شد.';
+    }
+    $pdo->prepare('INSERT INTO items (type, title, description, level, price, files, active, sort, created_at) VALUES (?,?,?,?,?,?,?,?,?)')->execute(array_merge($row, [lx_now()]));
+    return 'به فروشگاه اضافه شد (' . count($files) . ' فایل).';
+}
+
+/** One uploaded file ($_FILES entry) into the library folder. */
+function lx_admin_upload(array $cfg, array $f): string {
+    if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        throw new ApiError(400, in_array($f['error'] ?? 0, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+            ? 'فایل از حد مجاز آپلود هاست بزرگ‌تر است. آن را با File Manager در پوشه‌ی library بگذارید.' : 'آپلود انجام نشد.');
+    }
+    $name = lx_safe_name(basename((string)$f['name']));
+    if (!$name) throw new ApiError(400, 'فقط فایل‌های mdx، mdd، epub، docx، html، md و txt پذیرفته می‌شوند.');
+    $dir = lx_library_dir($cfg);
+    if (file_exists("$dir/$name")) throw new ApiError(409, 'فایلی با همین نام هست.');
+    if (!move_uploaded_file($f['tmp_name'], "$dir/$name")) throw new ApiError(500, 'ذخیره نشد. دسترسی نوشتن پوشه‌ی library را بررسی کنید.');
+    return 'فایل «' . $name . '» آپلود شد. حالا آن را به فروشگاه اضافه کنید.';
 }

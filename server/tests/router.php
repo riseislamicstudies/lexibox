@@ -8,5 +8,11 @@ if (!is_file($db) && !getenv('LEXIBOX_TEST_EMPTY')) {
 $GLOBALS['LEXIBOX_CONFIG'] = ['db_dsn' => 'sqlite:' . $db, 'allow_registration' => true,
     'max_entries_per_user' => 50000, 'max_entries_per_request' => 1000,
     'setup_key' => 'test-key', 'require_plan_for_sync' => true, 'prices' => ['pro' => ['month' => 49000, 'year' => 490000]]];
+if (getenv('LEXIBOX_TEST_LIB')) $GLOBALS['LEXIBOX_CONFIG']['library_dir'] = getenv('LEXIBOX_TEST_LIB');
+if (getenv('LEXIBOX_TEST_PAY')) {       // a pretend payment gateway
+    $GLOBALS['LEXIBOX_CONFIG']['zarinpal_merchant_id'] = 'test-merchant';
+    $GLOBALS['LEXIBOX_HTTP'] = fn(string $url, array $body) => str_ends_with($url, 'request.json')
+        ? ['data' => ['code' => 100, 'authority' => 'T' . bin2hex(random_bytes(8))]] : ['data' => ['code' => 100, 'ref_id' => 123456]];
+}
 if (str_starts_with((string)parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/admin')) require __DIR__ . '/../admin/index.php';
 else require __DIR__ . '/../index.php';

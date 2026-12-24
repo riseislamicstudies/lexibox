@@ -9,7 +9,7 @@
  */
 'use strict';
 
-var CACHE = 'dictionary-notebook-shell-v16';
+var CACHE = 'dictionary-notebook-shell-v17';
 var SHELL = [
   './',
   'index.html',
@@ -18,6 +18,8 @@ var SHELL = [
   'js/config.js',
   'js/fsrs.js',
   'js/sync.js',
+  'js/i18n.js',
+  'js/shop.js',
   'js/leitner.js',
   'js/mdict.js',
   'js/storage/memory.js',

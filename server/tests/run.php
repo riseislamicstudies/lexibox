@@ -7,6 +7,7 @@ require __DIR__ . '/../lib/billing.php';
 require __DIR__ . '/../lib/migrate.php';
 require __DIR__ . '/../lib/settings.php';
 require __DIR__ . '/../lib/admin.php';
+require __DIR__ . '/../lib/store.php';
 
 $passed = 0; $failed = 0;
 function ok(string $name, bool $cond, string $detail = ''): void {
@@ -22,7 +23,7 @@ function fresh(): PDO {
     if (getenv('LEXIBOX_TEST_MYSQL')) {
         [$dsn, $u, $pw] = explode('|', getenv('LEXIBOX_TEST_MYSQL'));
         $pdo = new PDO($dsn, $u, $pw, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-        foreach (['attempts', 'entries', 'tokens', 'payments', 'users', 'settings', 'migrations'] as $t) $pdo->exec("DROP TABLE IF EXISTS $t");
+        foreach (['attempts', 'entries', 'tokens', 'payments', 'users', 'settings', 'items', 'owned', 'migrations'] as $t) $pdo->exec("DROP TABLE IF EXISTS $t");
         lx_migrate($pdo);
         return $pdo;
     }
@@ -199,15 +200,15 @@ $old = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE
 // a database as the first release made it: no plan columns, no list of installed updates
 (require __DIR__ . '/../migrations/001_initial.php')['run']($old, 'sqlite');
 $old->exec("INSERT INTO users (email, pass_hash, seq, created_at) VALUES ('old@example.com', '" . password_hash('old password', PASSWORD_DEFAULT) . "', 0, '2026-01-01T00:00:00.000Z')");
-ok('all updates are pending on an old database', count(lx_pending($old)) === 3);
+ok('all updates are pending on an old database', count(lx_pending($old)) === 4);
 $tok = lx_login($old, ['email' => 'old@example.com', 'password' => 'old password'], 'm')['token'];
 ok('sign-in works before the database is updated', lx_auth($old, 'Bearer ' . $tok)['email'] === 'old@example.com');
 ok('settings fall back to config.php before the update', lx_load_settings($old, $cfg) === $cfg);
-ok('the updates install', lx_migrate($old) === ['001_initial', '002_plans', '003_admin']);
+ok('the updates install', lx_migrate($old) === ['001_initial', '002_plans', '003_admin', '004_store']);
 ok('nothing is pending afterwards and a second press does nothing', lx_pending($old) === [] && lx_migrate($old) === []);
 ok('the old user is kept, on the Free plan', $old->query('SELECT plan, blocked FROM users')->fetch() == ['plan' => 'free', 'blocked' => 0]);
 $old->exec('DELETE FROM migrations');
-ok('running an update again is harmless', count(lx_migrate($old)) === 3);
+ok('running an update again is harmless', count(lx_migrate($old)) === 4);
 
 /* ---- admin panel actions */
 $pdo = fresh();
@@ -253,6 +254,49 @@ lx_admin_action($pdo, $acfg, 'delete', ['id' => $u1['id'], 'confirm' => 'u1@exam
 ok('admin delete removes user and cards', lx_admin_stats($pdo)['users'] === 1 && lx_admin_stats($pdo)['cards'] === 0);
 throws('an unknown user', 404, fn() => lx_admin_action($pdo, $acfg, 'block', ['id' => 999]));
 throws('an unknown action', 400, fn() => lx_admin_action($pdo, $acfg, 'drop-tables', []));
+
+/* ---- the store */
+$pdo = fresh();
+$libdir = sys_get_temp_dir() . '/lx-lib-' . getmypid();
+@mkdir($libdir);
+foreach (['Oxford.mdx' => 'MDX', 'oxford.mdd' => 'MDD', 'Oxford.1.mdd' => 'MDD1', 'Other.mdd' => 'x', 'story.epub' => 'EPUB', 'evil.php' => '<?php'] as $f => $c) file_put_contents("$libdir/$f", $c);
+$scfg = $cfg + ['library_dir' => $libdir, 'zarinpal_merchant_id' => 'm-1', 'public_url' => 'https://x.test/api'];
+ok('only dictionary and book files are listed', array_keys(lx_library_files($scfg)) == ['Other.mdd', 'Oxford.1.mdd', 'Oxford.mdx', 'oxford.mdd', 'story.epub'] || count(lx_library_files($scfg)) === 5);
+ok('unsafe names are refused', lx_safe_name('../config.php') === null && lx_safe_name('a/b.epub') === null && lx_safe_name('.htaccess') === null && lx_safe_name('x.php') === null && lx_safe_name('کتاب.epub') === 'کتاب.epub');
+lx_admin_action($pdo, $scfg, 'item', ['file' => 'Oxford.mdx', 'title' => 'Oxford', 'level' => 'intermediate', 'price' => '90000', 'active' => '1']);
+lx_admin_action($pdo, $scfg, 'item', ['file' => 'story.epub', 'title' => 'A story', 'level' => 'beginner', 'price' => '0', 'active' => '1']);
+throws('a .php file cannot become an item', 400, fn() => lx_admin_action($pdo, $scfg, 'item', ['file' => 'evil.php', 'title' => 'x', 'price' => 0]));
+throws('a tiny price is refused', 400, fn() => lx_admin_action($pdo, $scfg, 'item', ['file' => 'story.epub', 'title' => 'x', 'price' => 10]));
+$dict = lx_item($pdo, 1);
+ok('a dictionary takes its .mdd files with it', $dict['type'] === 'dict' && count($dict['files']) === 3 && !in_array('Other.mdd', $dict['files']) && lx_item($pdo, 2)['type'] === 'book');
+$cat = lx_catalog($pdo, $scfg, null);
+ok('a visitor sees the catalog, owning nothing', count($cat['items']) === 2 && $cat['items'][0]['owned'] === false && $cat['payments'] === true);
+$me = lx_auth($pdo, 'Bearer ' . lx_register($pdo, $scfg, ['email' => 's@example.com', 'password' => 'password store'], 's')['token']);
+[$path, $name] = lx_download_file($pdo, $scfg, $me, 2, 0);
+ok('any account can download a free item', $name === 'story.epub' && file_get_contents($path) === 'EPUB');
+throws('a paid item needs buying', 402, fn() => lx_download_file($pdo, $scfg, $me, 1, 0));
+throws('a file number that does not exist', 404, fn() => lx_download_file($pdo, $scfg, $me, 2, 9));
+$n = 0;
+$GLOBALS['LEXIBOX_HTTP'] = function (string $url, array $body) use (&$n) {
+    return str_ends_with($url, 'request.json') ? ['data' => ['code' => 100, 'authority' => 'S' . (++$n)]] : ['data' => ['code' => 100, 'ref_id' => 9]];
+};
+throws('a free item cannot be bought', 400, fn() => lx_buy_item($pdo, $scfg, $me, ['item' => 2]));
+ok('buying returns the gateway page', str_ends_with(lx_buy_item($pdo, $scfg, $me, ['item' => 1])['url'], '/S1'));
+ok('payment of an item gives the item, not a plan', lx_pay_return($pdo, $scfg, ['Authority' => 'S1', 'Status' => 'OK'])['ok'] && lx_owns($pdo, $me['id'], 1) && lx_account($pdo, $me)['plan'] === 'free');
+ok('the buyer can download it', lx_download_file($pdo, $scfg, $me, 1, 1)[1] !== '' && lx_catalog($pdo, $scfg, $me)['items'][0]['owned'] === true);
+throws('it is not sold twice', 409, fn() => lx_buy_item($pdo, $scfg, $me, ['item' => 1]));
+unset($GLOBALS['LEXIBOX_HTTP']);
+lx_admin_action($pdo, $scfg, 'item', ['item' => 1, 'title' => 'Oxford', 'level' => 'any', 'price' => '90000']);      // hidden
+ok('a hidden item leaves the store but buyers keep it', count(lx_catalog($pdo, $scfg, null)['items']) === 1 && lx_download_file($pdo, $scfg, $me, 1, 0)[1] === 'Oxford.mdx');
+lx_admin_action($pdo, $scfg, 'take', ['id' => $me['id'], 'item' => 1]);
+throws('after taking it back the hidden item is gone', 404, fn() => lx_download_file($pdo, $scfg, $me, 1, 0));
+lx_admin_action($pdo, $scfg, 'give', ['id' => $me['id'], 'item' => 1]);
+ok('the admin can give an item', lx_owns($pdo, $me['id'], 1) && count(lx_admin_user($pdo, $me['id'])['items']) === 1);
+ok('the level is saved', lx_set_level($pdo, $me, 'beginner')['level'] === 'beginner' && lx_account($pdo, $me)['level'] === 'beginner');
+throws('an unknown level', 400, fn() => lx_set_level($pdo, $me, 'genius'));
+unlink("$libdir/story.epub");
+ok('an item with a missing file is not offered', count(lx_catalog($pdo, $scfg, null)['items']) === 0);
+array_map('unlink', glob("$libdir/*")); rmdir($libdir);
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

@@ -49,3 +49,10 @@ Password reset by email and email confirmation (they need outgoing mail); the ad
 - Free accounts can sign in but cannot sync (the server answers `402`). Pro unlocks sync. Max (AI) is not on sale yet.
 - Prices and the Zarinpal merchant id are set in the admin panel (or `config.php`). Until the merchant id is set the Pay button says "Payments open soon".
 - Plans can be given by hand in the panel.
+
+## Store (dictionaries and books)
+
+- Files live in `library/` (never served directly). Upload them in the panel (**فروشگاه**) or, for big ones, with cPanel File Manager.
+  A dictionary's `.mdd` files must have the same name as its `.mdx` (`oxford.mdx`, `oxford.mdd`, `oxford.1.mdd`); add them before creating the item.
+- Each item has a title, description, level and price (0 = free). Every download needs an account; paid items are bought once through Zarinpal.
+- A downloaded file stays on the user's device; there is no copy protection.
