@@ -1,7 +1,7 @@
 <?php
 // Settings changed from the admin panel. They are stored in the database and take priority over config.php.
 
-const LX_SETTINGS = ['allow_registration', 'require_plan_for_sync', 'zarinpal_merchant_id', 'prices', 'app_url'];
+const LX_SETTINGS = ['allow_registration', 'require_plan_for_sync', 'zarinpal_merchant_id', 'prices', 'sale', 'app_url'];
 
 function lx_load_settings(PDO $pdo, array $cfg): array {
     try {

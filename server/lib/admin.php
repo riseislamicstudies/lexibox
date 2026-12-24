@@ -159,7 +159,22 @@ function lx_admin_action(PDO $pdo, array $cfg, string $action, array $in): strin
             if ($url !== '' && !preg_match('#^https?://\S+$#', $url)) throw new ApiError(400, 'آدرس برنامه باید با https:// شروع شود.');
             $prices = is_array($cfg['prices'] ?? null) ? $cfg['prices'] : [];
             $prices['pro'] = ['month' => $month, 'year' => $year];
+            $sale = [];
+            foreach (['month' => [$month, 'ماهانه'], 'year' => [$year, 'سالانه']] as $period => [$base, $name]) {
+                $pct = trim((string)($in["off_percent_$period"] ?? ''));
+                $off = trim((string)($in["off_price_$period"] ?? ''));
+                $by = (string)($in["off_by_$period"] ?? '');
+                if ($by !== 'percent' && $by !== 'price') $by = $off !== '' ? 'price' : 'percent';
+                $v = $by === 'price' ? $off : $pct;
+                if ($v === '' || $v === '0') continue;
+                $v = ctype_digit($v) ? (int)$v : -1;
+                if ($by === 'percent' && ($v < 1 || $v > 99)) throw new ApiError(400, "درصد تخفیف $name باید بین ۱ تا ۹۹ باشد.");
+                if ($by === 'price' && ($v < 1000 || $v >= $base)) throw new ApiError(400, "قیمت با تخفیف $name باید حداقل ۱۰۰۰ تومان و کمتر از قیمت اصلی باشد.");
+                if ($by === 'percent' && round($base * (100 - $v) / 100) < 1000) throw new ApiError(400, "قیمت $name بعد از تخفیف کمتر از ۱۰۰۰ تومان می‌شود.");
+                $sale[$period] = [$by => $v];
+            }
             lx_save_setting($pdo, 'prices', $prices);
+            lx_save_setting($pdo, 'sale', $sale ? ['pro' => $sale] : []);
             lx_save_setting($pdo, 'zarinpal_merchant_id', $merchant);
             lx_save_setting($pdo, 'app_url', $url);
             lx_save_setting($pdo, 'allow_registration', !empty($in['allow_registration']));
@@ -230,4 +245,33 @@ function lx_admin_upload(array $cfg, array $f): string {
     if (file_exists("$dir/$name")) throw new ApiError(409, 'فایلی با همین نام هست.');
     if (!move_uploaded_file($f['tmp_name'], "$dir/$name")) throw new ApiError(500, 'ذخیره نشد. دسترسی نوشتن پوشه‌ی library را بررسی کنید.');
     return 'فایل «' . $name . '» آپلود شد. حالا آن را به فروشگاه اضافه کنید.';
+}
+
+/**
+ * One piece of a large upload (sent by admin.js). Pieces are appended to a hidden ".name.part" file, which gets
+ * its real name when complete, so the host's upload limit does not matter. Returns ['received' => bytes, 'done' => bool];
+ * when $offset is not where the file really ends, nothing is written and the caller continues from 'received'.
+ */
+function lx_admin_chunk(array $cfg, string $name, int $offset, int $total, string $chunkFile): array {
+    $name = lx_safe_name(basename($name));
+    if (!$name) throw new ApiError(400, 'فقط فایل‌های mdx، mdd، epub، docx، html، md و txt پذیرفته می‌شوند.');
+    if ($total < 1 || $total > 4294967296 || $offset < 0) throw new ApiError(400, 'اندازه‌ی فایل نادرست است (حداکثر ۴ گیگابایت).');
+    $dir = lx_library_dir($cfg);
+    if (file_exists("$dir/$name")) throw new ApiError(409, 'فایلی با همین نام هست.');
+    $part = "$dir/.$name.part";
+    if ($offset === 0) {
+        foreach (glob("$dir/.*.part") ?: [] as $old) if (filemtime($old) < time() - 172800) @unlink($old);   // abandoned uploads
+    }
+    clearstatcache();
+    $have = $offset > 0 && is_file($part) ? filesize($part) : 0;
+    if ($offset !== $have) return ['received' => $have, 'done' => false];
+    $data = (string)file_get_contents($chunkFile);
+    $len = strlen($data);
+    if (!$len || $have + $len > $total) throw new ApiError(400, 'تکه‌ی فایل نادرست است.');
+    if (@file_put_contents($part, $data, $offset ? FILE_APPEND | LOCK_EX : LOCK_EX) !== $len) {
+        throw new ApiError(500, 'ذخیره نشد. فضای هاست و دسترسی نوشتن پوشه‌ی library را بررسی کنید.');
+    }
+    $have += $len;
+    if ($have === $total && !rename($part, "$dir/$name")) throw new ApiError(500, 'ذخیره نشد.');
+    return ['received' => $have, 'done' => $have === $total];
 }

@@ -31,11 +31,37 @@ function lx_set_plan(PDO $pdo, int $uid, string $plan, int $days): string {
 }
 
 /** What the apps show on the upgrade screen. */
+/**
+ * The price of one plan and period, with its discount if there is one.
+ * A discount is saved as ['percent' => 20] or ['price' => 39000]; the other number is computed from the base price.
+ * Returns ['base' => int, 'price' => int (what is charged), 'percent' => int (0 = no discount)].
+ */
+function lx_price(array $cfg, string $plan, string $period): ?array {
+    $base = $cfg['prices'][$plan][$period] ?? null;
+    if (!is_int($base) || $base < 1000) return null;
+    $d = $cfg['sale'][$plan][$period] ?? null;
+    $price = $base;
+    if (!empty($d['price'])) $price = (int)$d['price'];
+    elseif (!empty($d['percent'])) $price = (int)round($base * (100 - (int)$d['percent']) / 100);
+    if ($price < 1000 || $price >= $base) return ['base' => $base, 'price' => $base, 'percent' => 0];
+    return ['base' => $base, 'price' => $price, 'percent' => (int)max(1, round(($base - $price) * 100 / $base))];
+}
+
 function lx_plans(array $cfg): array {
+    $prices = []; $discounts = [];
+    foreach ($cfg['prices'] ?? [] as $plan => $periods) {
+        foreach (array_keys((array)$periods) as $period) {
+            $p = lx_price($cfg, (string)$plan, (string)$period);
+            if (!$p) continue;
+            $prices[$plan][$period] = $p['price'];          // what is charged, so older apps also show the right number
+            if ($p['percent']) $discounts[$plan][$period] = ['base' => $p['base'], 'percent' => $p['percent']];
+        }
+    }
     return [
         'currency' => 'تومان',
         'payments' => !empty($cfg['zarinpal_merchant_id']),
-        'prices' => $cfg['prices'] ?? [],
+        'prices' => $prices,
+        'discounts' => $discounts ?: new stdClass(),
     ];
 }
 
@@ -74,8 +100,8 @@ function lx_public_url(array $cfg): string {
 function lx_checkout(PDO $pdo, array $cfg, array $user, array $in): array {
     $plan = (string)($in['plan'] ?? '');
     $period = (string)($in['period'] ?? '');
-    $amount = $cfg['prices'][$plan][$period] ?? null;
-    if (!is_int($amount) || $amount < 1000) throw new ApiError(400, 'This plan cannot be bought.');
+    $amount = lx_price($cfg, $plan, $period)['price'] ?? null;
+    if ($amount === null) throw new ApiError(400, 'This plan cannot be bought.');
     if (empty($cfg['zarinpal_merchant_id'])) throw new ApiError(503, 'Payments are not set up yet.');
     [$url, $authority] = lx_gateway_start($cfg, $user, $amount, 'LexiBox ' . strtoupper($plan) . ' - ' . ($period === 'year' ? '1 year' : '1 month'));
     $pdo->prepare('INSERT INTO payments (user_id, plan, period, amount, authority, status, created_at) VALUES (?,?,?,?,?,?,?)')

@@ -42,6 +42,7 @@ function check(name, ok) { if (ok) { passed++; console.log('  ok   ' + name); } 
     const add = async (file, title, level, price) => {
       await admin.goto(api + '/admin/?p=store');
       await admin.setInputFiles('input[type=file]', path.join(src, file)); await press('آپلود');
+      if (!admin.url().includes('p=store')) throw new Error('upload did not finish');
       await admin.selectOption('select[name=file]', file);
       await admin.fill('input[name=title]', title); await admin.selectOption('select[name=level]', level); await admin.fill('input[name=price]', String(price));
       await press('افزودن');

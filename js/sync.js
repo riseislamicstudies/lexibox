@@ -125,7 +125,7 @@
         throw err;
       });
     };
-    api.plans = function () { return call('plans', {}, null, cfg ? cfg.server : null); };
+    api.plans = function () { return call('plans', {}, null, cfg ? cfg.server : (typeof window !== 'undefined' && window.LEXIBOX_SERVER) || ''); };
     // Starts a payment. Resolves with the address of the payment page.
     api.checkout = function (plan, period) {
       if (!cfg) return Promise.reject(new Error('You are not signed in.'));

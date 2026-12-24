@@ -594,3 +594,7 @@ select { font: inherit; color: inherit; background: var(--panel); border: 1px so
 #shop-dialog .seg { grid-template-columns: 1fr 1fr 1fr; }
 [dir="rtl"] .seg button + button { border-left: 0; }
 [dir="rtl"] #dict-info dd { unicode-bidi: plaintext; text-align: right; }
+
+.plan .off { margin: 0; display: flex; gap: 6px; align-items: center; }
+.plan .off[hidden] { display: none; }
+.plan .off s { opacity: .6; }

@@ -167,6 +167,7 @@
     [/^No exact match for “(.*)”\. Showing the closest entry\.$/, function (m) { return '«' + m[1] + '» دقیقاً پیدا نشد؛ نزدیک‌ترین مدخل:'; }],
     [/^Your (\w+) plan is active\. Thank you!$/, function (m) { return 'اشتراک ' + m[1] + ' فعال شد. ممنون!'; }],
     [/^save (\d+)%$/, function (m) { return m[1] + '٪ تخفیف'; }],
+    [/^(\d+)% off$/, function (m) { return m[1] + '٪ تخفیف'; }],
     [/^(.*) - this happens only once\.$/, function (m) { return (tr(m[1]) || m[1]) + ' (فقط یک بار)'; }],
     [/^([\d,]+) Toman$/, function (m) { return m[1] + ' تومان'; }],
     [/^Buy · ([\d,]+) Toman$/, function (m) { return 'خرید · ' + m[1] + ' تومان'; }]

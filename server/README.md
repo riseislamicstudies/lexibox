@@ -56,3 +56,8 @@ Password reset by email and email confirmation (they need outgoing mail); the ad
   A dictionary's `.mdd` files must have the same name as its `.mdx` (`oxford.mdx`, `oxford.mdd`, `oxford.1.mdd`); add them before creating the item.
 - Each item has a title, description, level and price (0 = free). Every download needs an account; paid items are bought once through Zarinpal.
 - A downloaded file stays on the user's device; there is no copy protection.
+
+## Uploads and discounts
+
+- The store page uploads large files in 1 MB pieces with a progress bar (`admin/admin.js`), so the host upload limit does not apply.
+- Settings: set a discount per Pro period as a percent or as a final price; the other number is computed, and checkout charges the discounted price.

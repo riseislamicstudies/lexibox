@@ -296,6 +296,35 @@ ok('the level is saved', lx_set_level($pdo, $me, 'beginner')['level'] === 'begin
 throws('an unknown level', 400, fn() => lx_set_level($pdo, $me, 'genius'));
 unlink("$libdir/story.epub");
 ok('an item with a missing file is not offered', count(lx_catalog($pdo, $scfg, null)['items']) === 0);
+// discounts
+$dc = ['prices' => ['pro' => ['month' => 49000, 'year' => 490000]], 'sale' => ['pro' => ['month' => ['percent' => 20], 'year' => ['price' => 343000]]]];
+ok('a percent discount gives the price', lx_price($dc, 'pro', 'month') === ['base' => 49000, 'price' => 39200, 'percent' => 20]);
+ok('a discounted price gives the percent', lx_price($dc, 'pro', 'year') === ['base' => 490000, 'price' => 343000, 'percent' => 30]);
+$pl = lx_plans($dc);
+ok('plans show the discounted price and the old one', $pl['prices']['pro']['month'] === 39200 && $pl['discounts']['pro']['month'] === ['base' => 49000, 'percent' => 20]);
+ok('a discount above the base price is ignored', lx_price(['prices' => $dc['prices'], 'sale' => ['pro' => ['month' => ['price' => 60000]]]], 'pro', 'month')['price'] === 49000);
+$form = ['month' => '49000', 'year' => '490000', 'off_by_month' => 'percent', 'off_percent_month' => '20', 'off_by_year' => 'price', 'off_price_year' => '343000', 'off_percent_year' => '30'];
+lx_admin_action($pdo, $scfg, 'settings', $form);
+ok('the admin saves discounts', lx_price(lx_load_settings($pdo, $scfg), 'pro', 'month')['price'] === 39200 && lx_price(lx_load_settings($pdo, $scfg), 'pro', 'year')['price'] === 343000);
+throws('a discount of 100 percent is refused', 400, fn() => lx_admin_action($pdo, $scfg, 'settings', ['off_percent_month' => '100'] + $form));
+throws('a discounted price above the price is refused', 400, fn() => lx_admin_action($pdo, $scfg, 'settings', ['off_price_year' => '500000'] + $form));
+$GLOBALS['LEXIBOX_HTTP'] = fn(string $url, array $body) => ['data' => ['code' => 100, 'authority' => 'D' . $body['amount']]];
+ok('checkout charges the discounted price', str_ends_with(lx_checkout($pdo, array_merge(lx_load_settings($pdo, $scfg), ['zarinpal_merchant_id' => 'm']), $me, ['plan' => 'pro', 'period' => 'month'])['url'], '/D39200'));
+unset($GLOBALS['LEXIBOX_HTTP']);
+lx_admin_action($pdo, $scfg, 'settings', ['month' => '49000', 'year' => '490000']);
+ok('empty boxes remove the discount', lx_price(lx_load_settings($pdo, $scfg), 'pro', 'month')['percent'] === 0);
+
+// upload in pieces
+$piece = tempnam(sys_get_temp_dir(), 'lx');
+$put = function (string $data, int $at, string $name = 'big.mdx', int $total = 10) use ($scfg, $piece) { file_put_contents($piece, $data); return lx_admin_chunk($scfg, $name, $at, $total, $piece); };
+ok('the first piece is kept aside', $put('01234', 0) === ['received' => 5, 'done' => false] && !isset(lx_library_files($scfg)['big.mdx']));
+ok('a piece at the wrong place reports where to continue', $put('01234', 0 + 3) === ['received' => 5, 'done' => false]);
+ok('the last piece completes the file', $put('56789', 5) === ['received' => 10, 'done' => true] && file_get_contents("$libdir/big.mdx") === '0123456789');
+throws('an existing file is not overwritten', 409, fn() => $put('x', 0));
+throws('other file types are refused', 400, fn() => $put('x', 0, 'shell.php'));
+throws('more data than announced is refused', 400, fn() => $put('0123456789X', 0, 'two.mdx'));
+ok('a path is reduced to the file name', $put('ab', 0, '../../up.txt', 2)['done'] && is_file("$libdir/up.txt"));
+unlink($piece);
 array_map('unlink', glob("$libdir/*")); rmdir($libdir);
 
 echo "\n$passed passed, $failed failed\n";

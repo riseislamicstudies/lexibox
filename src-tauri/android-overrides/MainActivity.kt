@@ -11,7 +11,7 @@ import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 
 // Replaces the generated MainActivity (scripts/patch-android.js copies it in).
-// Adds "LexiBox" to the text-selection menu of other apps: the selected text is handed to the web app.
+// Text selected in other apps arrives through ProcessTextActivity and is handed to the web app.
 class MainActivity : TauriActivity() {
   private var web: WebView? = null
   @Volatile private var pendingText: String? = null
@@ -152,9 +152,9 @@ class MainActivity : TauriActivity() {
   }
 
   private fun readIntent(intent: Intent?): Boolean {
-    if (intent?.action != Intent.ACTION_PROCESS_TEXT) return false
-    val t = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim()
+    val t = intent?.getStringExtra(ProcessTextActivity.EXTRA_LOOKUP)?.trim()
     if (t.isNullOrEmpty()) return false
+    intent.removeExtra(ProcessTextActivity.EXTRA_LOOKUP)    // look it up once only
     pendingText = t
     return true
   }

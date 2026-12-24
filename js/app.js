@@ -1164,7 +1164,11 @@
     var a = sync && sync.account();
     var has = a && (a.plan === 'pro' || a.plan === 'max');
     var price = pro && pro[planPeriod];
+    var off = planInfo && planInfo.discounts && planInfo.discounts.pro && planInfo.discounts.pro[planPeriod];
     $('pd-price').textContent = price ? fmtToman(price) : '-';
+    $('pd-off').hidden = !(price && off);
+    $('pd-was').textContent = price && off ? fmtToman(off.base) : '';
+    $('pd-pct').textContent = price && off ? off.percent + '% off' : '';
     $('pd-per').textContent = planPeriod === 'year' ? 'Toman / year' : 'Toman / month';
     $('pd-month').classList.toggle('on', planPeriod === 'month');
     $('pd-year').classList.toggle('on', planPeriod === 'year');

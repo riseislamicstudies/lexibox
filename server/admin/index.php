@@ -11,7 +11,7 @@ header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header('X-Robots-Tag: noindex, nofollow');
-header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 
 function h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 function num($n): string { return number_format((float)$n); }
@@ -60,12 +60,14 @@ a{color:var(--accent)}.box{background:var(--panel);border:1px solid var(--line);
 .row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}.row:first-of-type{border-top:0}
 .tag{display:inline-block;padding:0 8px;border-radius:999px;border:1px solid var(--line);font-size:.78rem}.tag.good{color:var(--good);border-color:var(--good)}.tag.bad{color:var(--bad);border-color:var(--bad)}
 textarea,input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;max-width:100%}
-input[type=checkbox]{width:18px;height:18px}label{display:block;margin:8px 0}label>input:not([type=checkbox]),label>select,label>textarea{display:block;width:100%}
+input[type=checkbox]{width:18px;height:18px}fieldset{border:1px solid var(--line);border-radius:12px;margin:10px 0;padding:4px 12px}label{display:block;margin:8px 0}label>input:not([type=checkbox]),label>select,label>textarea{display:block;width:100%}
 button{background:var(--accent);color:var(--on);border-color:var(--accent);cursor:pointer}button.plain{background:none;color:var(--accent)}button.danger{background:none;color:var(--bad);border-color:var(--bad)}
 form.inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.msg{border-radius:12px;padding:10px 12px;margin:10px 0;border:1px solid var(--good);color:var(--good)}.msg.err{border-color:var(--bad);color:var(--bad)}
 .bars{display:flex;gap:4px;align-items:flex-end;height:90px;direction:ltr}.bars div{flex:1;text-align:center;font-size:.7rem;color:var(--muted)}.bars i{display:block;background:var(--accent);border-radius:4px 4px 0 0;min-height:2px}
 .ltr{direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere}
-</style></head><body>' . $nav . '<main>' . $body . '</main></body></html>';
+progress{width:100%;height:14px;accent-color:var(--accent)}
+</style></head><body>' . $nav . '<main>' . $body . '</main>'
+        . ($signedIn ? '<script src="admin.js?v=' . (int)@filemtime(__DIR__ . '/admin.js') . '"></script>' : '') . '</body></html>';
 }
 
 /* ---------------------------------------------------------------- setup and sign-in */
@@ -110,6 +112,15 @@ function go(string $to, string $msg = '', bool $error = false): void {
 $path = (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
 if (preg_match('#/admin$#', $path)) { header('Location: ' . $path . '/', true, 302); exit; }
 
+function json_out(array $data, int $status = 200): void {
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+$chunk = $post && ($_POST['action'] ?? '') === 'chunk';
+if ($chunk && (!$signedIn || !$csrfOk)) json_out(['error' => 'نشست تمام شده. صفحه را دوباره باز کنید و وارد شوید.'], 401);
+
 if (!$signedIn) {
     $error = '';
     if ($post) {
@@ -138,6 +149,20 @@ if (!$signedIn) {
 $p = (string)($_GET['p'] ?? 'home');
 $id = (int)($_GET['id'] ?? 0);
 
+if ($chunk) {
+    try {
+        $f = $_FILES['chunk'] ?? [];
+        if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) throw new ApiError(400, 'آپلود انجام نشد.');
+        $res = lx_admin_chunk(lx_load_settings($pdo, $cfg), (string)($_POST['name'] ?? ''), (int)($_POST['offset'] ?? 0), (int)($_POST['total'] ?? 0), $f['tmp_name']);
+        if ($res['done'] && !empty($_POST['last'])) $_SESSION['flash'] = ['آپلود کامل شد. حالا فایل را به فروشگاه اضافه کنید.', false];
+        json_out($res);
+    } catch (ApiError $e) {
+        json_out(['error' => $e->getMessage()], $e->status ?? 400);
+    } catch (Throwable $e) {
+        error_log('LexiBox admin: ' . $e->getMessage());
+        json_out(['error' => 'انجام نشد.'], 500);
+    }
+}
 if ($post && !$_POST && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) go('?p=store', 'فایل از حد مجاز آپلود هاست بزرگ‌تر است. آن را با File Manager در پوشه‌ی library بگذارید.', true);
 if ($post) {
     $back = '?p=' . rawurlencode($p) . ($id ? '&id=' . $id : '');
@@ -302,8 +327,8 @@ if ($p === 'updates') {
         $free = '';
         foreach ($lib as $f => $sz) if (!isset($used[$f]) && !str_ends_with(strtolower($f), '.mdd')) $free .= '<option value="' . h($f) . '">' . h($f) . ' (' . size($sz) . ')</option>';
         $body = '<h1>فروشگاه</h1><div class="box">' . ($list ?: '<p class="muted">هنوز چیزی در فروشگاه نیست.</p>') . '</div>'
-            . '<div class="box"><h2>۱. آپلود فایل</h2><form method="post" enctype="multipart/form-data" class="inline">' . $csrf . '<input type="hidden" name="action" value="upload"><input type="file" name="file" required><button>آپلود</button></form>'
-            . '<p class="muted">حداکثر آپلود این هاست: <span class="ltr">' . h(ini_get('upload_max_filesize')) . '</span>. فایل‌های بزرگ‌تر را با File Manager در پوشه‌ی <span class="ltr">api/library</span> بگذارید. فایل‌های .mdd دیکشنری را هم‌نام فایل .mdx بگذارید.</p></div>'
+            . '<div class="box"><h2>۱. آپلود فایل</h2><form method="post" enctype="multipart/form-data" class="inline" id="upload">' . $csrf . '<input type="hidden" name="action" value="upload"><input type="file" name="file" required><button>آپلود</button></form>'
+            . '<div id="up-status" hidden><progress id="up-bar" max="1000" value="0"></progress><p id="up-text" class="muted"></p></div><p class="muted">فایل‌های بزرگ هم از همین‌جا آپلود می‌شوند (می‌توانید چند فایل را با هم انتخاب کنید). تا تمام‌شدن، صفحه را نبندید. فایل .mdd دیکشنری باید هم‌نام فایل .mdx باشد.</p></div>'
             . '<div class="box"><h2>۲. افزودن به فروشگاه</h2>' . ($free ? '<form method="post">' . $csrf . '<input type="hidden" name="action" value="item"><label>فایل<select name="file" dir="ltr">' . $free . '</select></label>'
                 . $fields(['title' => '', 'description' => '', 'level' => 'any', 'price' => 0, 'sort' => 0, 'active' => 1]) . '<button>افزودن</button></form>' : '<p class="muted">فایل تازه‌ای در پوشه‌ی library نیست.</p>') . '</div>';
         $title = 'فروشگاه';
@@ -320,12 +345,24 @@ if ($p === 'updates') {
     $title = 'پرداخت‌ها';
 } elseif ($p === 'settings') {
     $price = $cfg['prices']['pro'] ?? ['month' => 49000, 'year' => 490000];
+    $discount = function (string $period, string $label) use ($cfg) {
+        $d = $cfg['sale']['pro'][$period] ?? [];
+        $by = !empty($d['price']) ? 'price' : (!empty($d['percent']) ? 'percent' : '');
+        $now = lx_price($cfg, 'pro', $period) ?: ['base' => 0, 'price' => 0, 'percent' => 0];
+        return '<fieldset class="off" data-period="' . $period . '"><legend>تخفیف ' . $label . '</legend>'
+            . '<input type="hidden" name="off_by_' . $period . '" value="' . $by . '">'
+            . '<label>درصد تخفیف<input type="number" name="off_percent_' . $period . '" min="0" max="99" dir="ltr" value="' . ($now['percent'] ?: '') . '"></label>'
+            . '<label>یا قیمت با تخفیف (تومان)<input type="number" name="off_price_' . $period . '" min="0" dir="ltr" value="' . ($now['percent'] ? $now['price'] : '') . '"></label>'
+            . '<p class="muted off-note">' . ($now['percent'] ? 'الان: ' . num($now['price']) . ' به‌جای ' . num($now['base']) . ' تومان (' . $now['percent'] . '٪ تخفیف)' : 'بدون تخفیف') . '</p></fieldset>';
+    };
     $check = fn(string $name, bool $on, string $label) => '<label><input type="checkbox" name="' . $name . '" value="1"' . ($on ? ' checked' : '') . '> ' . $label . '</label>';
     $body = '<h1>تنظیمات</h1><form method="post" class="box">' . $csrf . '<input type="hidden" name="action" value="settings">'
         . $check('allow_registration', !empty($cfg['allow_registration']), 'ثبت‌نام کاربر جدید باز باشد')
         . $check('require_plan', !array_key_exists('require_plan_for_sync', $cfg) || !empty($cfg['require_plan_for_sync']), 'همگام‌سازی فقط برای اشتراک‌دارها (خاموش = برای همه رایگان)')
         . '<label>قیمت Pro ماهانه (تومان)<input type="number" name="month" min="1000" dir="ltr" value="' . (int)$price['month'] . '" required></label>'
         . '<label>قیمت Pro سالانه (تومان)<input type="number" name="year" min="1000" dir="ltr" value="' . (int)$price['year'] . '" required></label>'
+        . $discount('month', 'ماهانه') . $discount('year', 'سالانه')
+        . '<p class="muted">فقط یکی از دو خانه را پر کنید؛ دیگری خودکار حساب می‌شود. برای برداشتن تخفیف، خانه‌ها را خالی کنید.</p>'
         . '<label>مرچنت کد زرین‌پال (خالی = پرداخت خاموش)<input name="merchant" dir="ltr" autocomplete="off" value="' . h($cfg['zarinpal_merchant_id'] ?? '') . '"></label>'
         . '<label>آدرس نسخه‌ی وب (لینک برگشت بعد از پرداخت)<input name="app_url" dir="ltr" placeholder="https://" value="' . h($cfg['app_url'] ?? '') . '"></label>'
         . '<button>ذخیره</button></form><p class="muted">این تنظیمات بر config.php اولویت دارند.</p>';

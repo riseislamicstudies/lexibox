@@ -9,9 +9,15 @@ function check(name, ok) { if (ok) { passed++; console.log('  ok   ' + name); } 
 
 (async function () {
   const db = path.join(os.tmpdir(), 'lx-e2e-admin-' + process.pid + '.sqlite');
+  const lib = fs.mkdtempSync(path.join(os.tmpdir(), 'lx-e2e-lib-'));
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'lx-e2e-src-'));
+  const big = Buffer.alloc(3.5 * 1024 * 1024);
+  for (let i = 0; i < big.length; i += 4) big.writeUInt32LE(i, i);
+  fs.writeFileSync(path.join(src, 'big.mdx'), big);
+  fs.writeFileSync(path.join(src, 'big.mdd'), 'media');
   const port = 9700 + Math.floor(Math.random() * 200);
   const php = spawn('php', ['-S', '127.0.0.1:' + port, path.join(root, 'server/tests/router.php')],
-    { env: Object.assign({}, process.env, { LEXIBOX_TEST_DB: db, LEXIBOX_TEST_EMPTY: '1' }), stdio: 'ignore' });
+    { env: Object.assign({}, process.env, { LEXIBOX_TEST_DB: db, LEXIBOX_TEST_EMPTY: '1', LEXIBOX_TEST_LIB: lib }), stdio: 'ignore' });
   const base = 'http://127.0.0.1:' + port;
   for (let i = 0; i < 50; i++) { try { await fetch(base + '/index.php?r=ping'); break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } }
   const api = async (route, body) => { const r = await fetch(base + '/index.php?r=' + route, { method: 'POST', body: JSON.stringify(body) }); return { status: r.status, data: await r.json() }; };
@@ -61,6 +67,33 @@ function check(name, ok) { if (ok) { passed++; console.log('  ok   ' + name); } 
     await shot('settings');
     check('settings are saved and used by the API', (await api('plans', {})).data.prices.pro.month === 55000 &&
       (await api('register', { email: 'new@example.com', password: 'password-new' })).status === 403);
+
+    await go('?p=settings');
+    await page.fill('input[name=off_percent_month]', '20');
+    check('the discounted price is computed while typing', (await page.inputValue('input[name=off_price_month]')) === '44000');
+    await page.fill('input[name=off_price_year]', '343000');
+    check('and the percent from a discounted price', (await page.inputValue('input[name=off_percent_year]')) === '30');
+    await press('ذخیره');
+    const sale = (await api('plans', {})).data;
+    check('the API offers the discount', sale.prices.pro.month === 44000 && sale.discounts.pro.month.percent === 20 && sale.discounts.pro.year.base === 490000);
+    await shot('discount');
+
+    await go('?p=store');
+    let pieces = 0, dropped = false, during = '';
+    await page.route('**/admin/?p=store', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      pieces++;
+      if (pieces === 2 && !dropped) { dropped = true; return route.abort(); }      // the connection drops once
+      if (pieces === 4) { during = await page.innerText('#up-status'); await shot('progress'); }
+      return route.continue();
+    });
+    await page.setInputFiles('#upload input[type=file]', [path.join(src, 'big.mdx'), path.join(src, 'big.mdd')]);
+    await Promise.all([page.waitForNavigation({ timeout: 60000 }), page.click('button:text-is("آپلود")')]);
+    await page.unroute('**/admin/?p=store');
+    check('a large file goes up in pieces, past the host limit, surviving a dropped connection',
+      dropped && pieces === 6 && fs.readFileSync(path.join(lib, 'big.mdx')).equals(big) && fs.readFileSync(path.join(lib, 'big.mdd'), 'utf8') === 'media');
+    check('the progress is shown while uploading', /\d+٪.*MB.*big\.mdx/.test(during));
+    check('then the file can be added to the store', /آپلود کامل شد/.test(await text()) && (await page.locator('option[value="big.mdx"]').count()) === 1);
 
     await go('?p=payments');
     check('payments page opens', /هنوز پرداختی نیست/.test(await text()));
