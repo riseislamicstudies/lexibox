@@ -159,22 +159,32 @@ function lx_admin_action(PDO $pdo, array $cfg, string $action, array $in): strin
             if ($url !== '' && !preg_match('#^https?://\S+$#', $url)) throw new ApiError(400, 'آدرس برنامه باید با https:// شروع شود.');
             $prices = is_array($cfg['prices'] ?? null) ? $cfg['prices'] : [];
             $prices['pro'] = ['month' => $month, 'year' => $year];
+            foreach (['quarter','max_month','max_quarter','max_year'] as $key) {
+                if(!array_key_exists($key,$in)) continue;
+                $v=(int)$in[$key];$tier=$key==='quarter'?'pro':'max';$cycle=str_replace('max_','',$key);
+                if ($v && $v<1000) throw new ApiError(400,'حداقل مبلغ ۱۰۰۰ تومان است.');
+                if ($v) $prices[$tier][$cycle]=$v; else unset($prices[$tier][$cycle]);
+            }
             $sale = [];
-            foreach (['month' => [$month, 'ماهانه'], 'year' => [$year, 'سالانه']] as $period => [$base, $name]) {
-                $pct = trim((string)($in["off_percent_$period"] ?? ''));
-                $off = trim((string)($in["off_price_$period"] ?? ''));
-                $by = (string)($in["off_by_$period"] ?? '');
+            $plans = ['month' => ['pro', 'month', 'Pro ماهانه'], 'quarter' => ['pro', 'quarter', 'Pro سه‌ماهه'], 'year' => ['pro', 'year', 'Pro سالانه'],
+                'max_month' => ['max', 'month', 'Max ماهانه'], 'max_quarter' => ['max', 'quarter', 'Max سه‌ماهه'], 'max_year' => ['max', 'year', 'Max سالانه']];
+            foreach ($plans as $key => [$tier, $period, $name]) {
+                $pct = trim((string)($in["off_percent_$key"] ?? ''));
+                $off = trim((string)($in["off_price_$key"] ?? ''));
+                $by = (string)($in["off_by_$key"] ?? '');
                 if ($by !== 'percent' && $by !== 'price') $by = $off !== '' ? 'price' : 'percent';
                 $v = $by === 'price' ? $off : $pct;
                 if ($v === '' || $v === '0') continue;
+                $base = (int)($prices[$tier][$period] ?? 0);
+                if (!$base) throw new ApiError(400, "برای تخفیف $name اول قیمت اصلی آن را بنویسید.");
                 $v = ctype_digit($v) ? (int)$v : -1;
                 if ($by === 'percent' && ($v < 1 || $v > 99)) throw new ApiError(400, "درصد تخفیف $name باید بین ۱ تا ۹۹ باشد.");
                 if ($by === 'price' && ($v < 1000 || $v >= $base)) throw new ApiError(400, "قیمت با تخفیف $name باید حداقل ۱۰۰۰ تومان و کمتر از قیمت اصلی باشد.");
                 if ($by === 'percent' && round($base * (100 - $v) / 100) < 1000) throw new ApiError(400, "قیمت $name بعد از تخفیف کمتر از ۱۰۰۰ تومان می‌شود.");
-                $sale[$period] = [$by => $v];
+                $sale[$tier][$period] = [$by => $v];
             }
             lx_save_setting($pdo, 'prices', $prices);
-            lx_save_setting($pdo, 'sale', $sale ? ['pro' => $sale] : []);
+            lx_save_setting($pdo, 'sale', $sale);
             lx_save_setting($pdo, 'zarinpal_merchant_id', $merchant);
             lx_save_setting($pdo, 'app_url', $url);
             lx_save_setting($pdo, 'allow_registration', !empty($in['allow_registration']));

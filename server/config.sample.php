@@ -18,7 +18,8 @@ return [
     // Payment (Zarinpal). Leave merchant_id empty to switch payments off.
     'zarinpal_merchant_id' => '',
     // Prices in Toman. Plans not listed here cannot be bought.
-    'prices' => ['pro' => ['month' => 49000, 'year' => 490000]],
+    'prices' => ['pro' => ['month' => 49000, 'year' => 490000]], // optional: quarter (90 days) and max
+    'ai' => ['endpoint'=>'https://api.openai.com/v1/chat/completions','key'=>getenv('LEXIBOX_AI_KEY') ?: '', 'model'=>'gpt-4o-mini','monthly'=>['free'=>0,'pro'=>0,'max'=>100]],
     // Sync is part of the paid plan. Set to false to let everybody sync.
     'require_plan_for_sync' => true,
     // Optional: the address of this folder (https://example.com/lexibox-api). Worked out automatically when empty.

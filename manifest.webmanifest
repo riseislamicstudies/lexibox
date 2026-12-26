@@ -1,6 +1,6 @@
 {
-  "name": "Dictionary Notebook",
-  "short_name": "Dict Notebook",
+  "name": "LexiBox",
+  "short_name": "LexiBox",
   "description": "Offline MDX dictionary with a Leitner vocabulary notebook and AnkiDroid export.",
   "start_url": "./",
   "scope": "./",

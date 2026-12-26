@@ -62,6 +62,8 @@ try {
         case 'buy':      $u = lx_auth($pdo, $authHeader); reply(200, lx_buy_item($pdo, $cfg, $u, $in));
         case 'profile':  $u = lx_auth($pdo, $authHeader); reply(200, lx_set_level($pdo, $u, $in['level'] ?? null));
         case 'logout':   $u = lx_auth($pdo, $authHeader); lx_logout($pdo, $u); reply(200, ['ok' => true]);
+        case 'ai': require __DIR__ . '/lib/ai.php'; reply(200, lx_ai($pdo, $cfg, lx_auth($pdo, $authHeader), $in));
+        case 'sync-extra': $u = lx_auth($pdo, $authHeader); lx_require_plan($pdo, $cfg, $u, 'pro'); reply(200, lx_sync_extra($pdo, $u, $in));
         case 'sync':     $u = lx_auth($pdo, $authHeader); lx_require_plan($pdo, $cfg, $u, 'pro'); reply(200, lx_sync($pdo, $cfg, $u, $in));
         case 'delete-account': $u = lx_auth($pdo, $authHeader); lx_delete_account($pdo, $u, $in); reply(200, ['ok' => true]);
         default: throw new ApiError(404, 'Unknown request.');

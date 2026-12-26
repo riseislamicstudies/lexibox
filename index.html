@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Dictionary Notebook</title>
+  <title>LexiBox</title>
   <meta name="description" content="Offline MDX dictionary with a Leitner vocabulary notebook and AnkiDroid export.">
   <meta name="theme-color" content="#eceff4" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)">
@@ -11,6 +11,8 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/studio.css">
+  <link rel="stylesheet" href="css/reading-plus.css">
 </head>
 <body>
   <div id="bar-head" class="bar-head" data-tauri-drag-region>
@@ -22,7 +24,7 @@
 
   <header class="topbar">
     <span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="14" height="12" rx="2"/><path d="M7 8V6.5A1.5 1.5 0 0 1 8.5 5h11A1.5 1.5 0 0 1 21 6.5v9a1.5 1.5 0 0 1-1.5 1.5H17"/></svg></span>
-    <h1>Dictionary Notebook</h1>
+    <h1>LexiBox</h1>
     <button id="dict-title" type="button" class="dict-title" aria-haspopup="dialog" aria-label="Choose a dictionary"></button>
   </header>
   <div id="storage-warning" class="banner" hidden>Storage is unavailable in this browser mode: your notebook will not be saved. Export a backup often.</div>
@@ -264,7 +266,7 @@
       <div class="panel">
         <h2>About</h2>
         <dl class="info">
-          <dt>App</dt><dd>Dictionary Notebook</dd>
+          <dt>App</dt><dd>LexiBox</dd>
           <dt>Developer</dt><dd>Hosein Sheibah</dd>
           <dt>Website</dt><dd><a href="https://sheibah.ir" target="_blank" rel="noopener">Sheibah.ir</a></dd>
         </dl>
@@ -398,6 +400,7 @@
     <p id="pd-lead" class="hint" hidden>Syncing between devices is part of Pro. Everything else keeps working for free.</p>
     <div class="seg" role="tablist">
       <button id="pd-month" type="button" role="tab" class="on">Monthly</button>
+      <button id="pd-quarter" type="button" role="tab" hidden>3 months</button>
       <button id="pd-year" type="button" role="tab">Yearly <small id="pd-save"></small></button>
     </div>
     <div class="plans">
@@ -412,9 +415,9 @@
         <button type="button" class="primary" id="pd-pay">Pay with Zarinpal</button>
       </section>
       <section class="plan soon" id="plan-max">
-        <h4>Max <small class="pill">Coming soon</small></h4><p class="price">AI</p>
+        <h4>Max <small class="pill" id="max-soon">Coming soon</small></h4><p id="max-off" class="off" hidden><s id="max-was"></s> <span id="max-pct" class="pill"></span></p><p class="price">AI</p>
         <ul class="perks"><li>Everything in Pro</li><li>AI word explanations in context</li><li>Example sentences and translations</li></ul>
-        <button type="button" disabled>Coming soon</button>
+        <button type="button" id="max-pay" disabled>Coming soon</button>
       </section>
     </div>
     <p id="pd-msg" class="form-err" role="alert" hidden></p>
@@ -518,7 +521,6 @@
   <script src="js/zip.js"></script>
   <script src="js/docs.js"></script>
   <script src="js/fsrs.js"></script>
-  <script src="js/config.js"></script>
   <script src="js/sync.js"></script>
   <script src="js/leitner.js"></script>
   <script src="js/mdict.js"></script>
@@ -532,5 +534,10 @@
   <script src="js/i18n.js"></script>
   <script src="js/shop.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/studio.js"></script>
+  <script src="js/insights.js"></script>
+  <script src="js/tutor.js"></script>
+  <script src="js/reading-plus.js"></script>
+  <script src="js/sync-plus.js"></script>
 </body>
 </html>

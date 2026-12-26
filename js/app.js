@@ -7,7 +7,7 @@
 
   var L = window.Leitner, MD = window.MDict, Store = window.Store, Render = window.Render;
   var CONFIG = window.APP_CONFIG || {};
-  var APP_VERSION = '1.0.0';
+  var APP_VERSION = '2.0.0-rc1';
 
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) {
@@ -605,6 +605,7 @@
   function openCardDialog(opts) {
     var ent = opts.entry || null;
     state.cardCtx = { entry: ent };
+    window.Studio?.prepare(ent,opts);
     $('cd-title').textContent = ent ? 'Edit card' : 'Add to notebook';
     $('cd-word').value = ent ? ent.word : (opts.word || '');
     $('cd-def').value = ent ? ent.definition : (opts.definition || '');
@@ -774,11 +775,13 @@
     try {
       if (ent) {
         saved = Object.assign({}, ent, { word: word, definition: def, context: ctx, updated: now });
+        window.Studio?.decorate(saved);
         await putCard(saved);
         replaceEntry(saved);
         toast('Card saved');
       } else {
         saved = L.newEntry({ word: word, definition: def, context: ctx, source: dictName() }, L.todayStr(), now);
+        window.Studio?.decorate(saved);
         await putCard(saved);
         state.entries.push(saved);
         toast('Added to notebook');
@@ -857,12 +860,14 @@
     var q = $('nb-filter').value.trim().toLowerCase();
     var list = state.entries.slice().sort(function (a, b) { return a.created < b.created ? 1 : a.created > b.created ? -1 : 0; });
     if (q) list = list.filter(function (e) { return (e.word + ' ' + e.definition + ' ' + e.context).toLowerCase().indexOf(q) >= 0; });
+    if(window.Studio) list=Studio.filter(list);
     var CAP = 300, ul = $('nb-list');
     ul.textContent = '';
     list.slice(0, CAP).forEach(function (e) {
       var li = el('li');
       var row = el('div', 'row');
       row.appendChild(el('b', null, e.word));
+      if(e.deck) row.appendChild(el('small','lxdeck',e.deck));
       row.appendChild(el('span', 'tag', e.learned ? 'learned ✓' : 'Box ' + e.box + ' · ' + (e.due ? friendlyDue(e.due, today) : '')));
       li.appendChild(row);
       li.appendChild(el('div', 'snip', e.definition.replace(/\s+/g, ' ').slice(0, 160)));
@@ -970,8 +975,8 @@
     }
   }
 
-  function startReview() {
-    var ids = L.buildQueue(state.entries, L.todayStr(), state.settings.sessionLimit);
+  function startReview(subset) {
+    var ids = L.buildQueue(Array.isArray(subset)?subset:state.entries, L.todayStr(), state.settings.sessionLimit);
     if (!ids.length) { renderReview(); return; }
     state.session = {
       queue: ids.map(function (id) { return { id: id, retry: false }; }),
@@ -990,6 +995,7 @@
     var front = $('rv-front');
     front.textContent = '';
     front.appendChild(el('div', 'rv-word', e.word));
+    window.Studio?.audio(front,e);
     var ctxFront = state.settings.contextOnFront && e.context;
     if (ctxFront) { var c = el('div', 'rv-ctx'); c.innerHTML = L.contextHtml(e.context, e.word); front.appendChild(c); }
 
@@ -1169,7 +1175,18 @@
     $('pd-off').hidden = !(price && off);
     $('pd-was').textContent = price && off ? fmtToman(off.base) : '';
     $('pd-pct').textContent = price && off ? off.percent + '% off' : '';
-    $('pd-per').textContent = planPeriod === 'year' ? 'Toman / year' : 'Toman / month';
+    $('pd-quarter').hidden=!(pro?.quarter||planInfo?.prices?.max?.quarter);
+    $('pd-quarter').classList.toggle('on',planPeriod==='quarter');
+    var maxPrice = planInfo?.prices?.max?.[planPeriod];
+    $('plan-max').classList.toggle('soon',!maxPrice);
+    $('max-pay').disabled=!(maxPrice&&planInfo.payments);
+    $('max-pay').textContent=maxPrice ? fmtToman(maxPrice)+' '+(I18N.lang==='fa'?'تومان':'Toman') : 'Coming soon';
+    $('max-soon').hidden=!!maxPrice;
+    var maxOff = maxPrice && planInfo.discounts?.max?.[planPeriod];
+    $('max-off').hidden=!maxOff;
+    $('max-was').textContent=maxOff ? fmtToman(maxOff.base) : '';
+    $('max-pct').textContent=maxOff ? maxOff.percent+'% off' : '';
+    $('pd-per').textContent = planPeriod==='quarter'?(I18N.lang==='fa'?'تومان / سه ماه':'Toman / 3 months'):planPeriod === 'year' ? 'Toman / year' : 'Toman / month';
     $('pd-month').classList.toggle('on', planPeriod === 'month');
     $('pd-year').classList.toggle('on', planPeriod === 'year');
     $('pd-save').textContent = pro && pro.month && pro.year && pro.year < pro.month * 12 ? 'save ' + Math.round(100 - pro.year * 100 / (pro.month * 12)) + '%' : '';
@@ -1196,10 +1213,11 @@
       else if (!quiet) planMsg('No payment found yet. If you just paid, wait a few seconds and try again.');
     } catch (e) { if (!quiet) planMsg(e.message); }
   }
-  async function startPayment() {
+  async function startPayment(plan) {
+    if(sync.account()?.plan && sync.account().plan!=='free' && sync.account().plan!==plan && !confirm(I18N.lang==='fa'?'طرح جدید جایگزین طرح فعلی می‌شود و روزهای باقی‌مانده منتقل نمی‌شود. ادامه می‌دهید؟':'A different plan replaces the current term without carrying over days. Continue?'))return;
     planMsg('');
-    $('pd-pay').disabled = true;
-    try { openExternal(await sync.checkout('pro', planPeriod)); planMsg('The payment page opened in your browser. When you are done, come back here.'); $('pd-msg').className = 'hint'; }
+    $('max-pay').disabled=$('pd-pay').disabled = true;
+    try { openExternal(await sync.checkout(plan, planPeriod)); planMsg('The payment page opened in your browser. When you are done, come back here.'); $('pd-msg').className = 'hint'; }
     catch (e) { $('pd-msg').className = 'form-err'; planMsg(e.message); }
     renderPlans();
   }
@@ -1292,7 +1310,9 @@
     $('pd-close').addEventListener('click', function () { $('plan-dialog').close(); });
     $('pd-month').addEventListener('click', function () { planPeriod = 'month'; renderPlans(); });
     $('pd-year').addEventListener('click', function () { planPeriod = 'year'; renderPlans(); });
-    $('pd-pay').addEventListener('click', startPayment);
+    $('pd-quarter').onclick=()=>{planPeriod='quarter';renderPlans()};
+    $('max-pay').onclick=()=>startPayment('max');
+    $('pd-pay').onclick=()=>startPayment('pro');
     $('pd-check').addEventListener('click', function () { checkPlan(false); });
     // coming back from the payment page: look again
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && $('plan-dialog').open) checkPlan(true); });
@@ -1978,7 +1998,7 @@
     bindReader();
     initShortcuts();
     if (BAR) initBar();
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { /* offline install is optional */ });
+    if ('serviceWorker' in navigator) navigator.serviceWorker?.register('sw.js').catch(function () { /* offline install is optional */ });
     var st = await Store.init();
     if (st.volatile) $('storage-warning').hidden = false;
     try {
@@ -2004,6 +2024,9 @@
     if (q || shared) { try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ } }
     nativeText();
     await initSync();
+    window.LX={state,Store,L,Reader,toast,sync,saveSettings,showTab,lookup:lookupWord,openBook,openDoc:startReading,startReading,openDocFile,openCardDialog,saveBooks,renderList,download,startReview,renderSettings,openPlanDialog,openAccountDialog,recordPosition,
+      refresh(){ renderBadges(); if(state.tab==='notebook')renderNotebook(); if(state.tab==='review'&&!state.session)renderReview(); }};
+    window.dispatchEvent(new Event('lx:ready'));
     try { await initShop(); } catch (e) { /* the app works without it */ }
   }
 

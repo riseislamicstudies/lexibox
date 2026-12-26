@@ -61,3 +61,9 @@ Password reset by email and email confirmation (they need outgoing mail); the ad
 
 - The store page uploads large files in 1 MB pieces with a progress bar (`admin/admin.js`), so the host upload limit does not apply.
 - Settings: set a discount per Pro period as a percent or as a final price; the other number is computed, and checkout charges the discounted price.
+
+## Study tools release (2.0)
+
+- Run the updates in the admin panel after uploading (adds `005_sync_extra` and `006_ai`).
+- AI tutor (Max plan) stays "coming soon" until `config.php` has an `ai` block (see `config.sample.php`: an HTTPS chat-completions address, key, model, monthly quota) **and** a Max price is set in the panel.
+- `extension/` is a Chrome/Edge extension (load unpacked) that sends a selected word to the web app.

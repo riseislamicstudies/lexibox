@@ -15,4 +15,4 @@ window.APP_CONFIG = {
 };
 
 // The server that accounts and sync use (see server/README.md).
-window.LEXIBOX_SERVER = 'https://inarobeg.ir/bezar2g5/api';
+window.LEXIBOX_SERVER = window.__TAURI__ ? 'https://inarobeg.ir/bezar2g5/api' : new URL('./api', location.href).href;

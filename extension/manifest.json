@@ -1,0 +1,1 @@
+{"manifest_version":3,"name":"LexiBox · Save a word","version":"2.0.0","description":"Send only selected words and an editable sentence to your LexiBox.","permissions":["contextMenus","storage","activeTab","scripting"],"background":{"service_worker":"worker.js"},"options_page":"options.html","action":{"default_title":"LexiBox settings"},"icons":{"192":"icon.png"}}

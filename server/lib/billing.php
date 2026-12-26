@@ -36,15 +36,24 @@ function lx_set_plan(PDO $pdo, int $uid, string $plan, int $days): string {
  * A discount is saved as ['percent' => 20] or ['price' => 39000]; the other number is computed from the base price.
  * Returns ['base' => int, 'price' => int (what is charged), 'percent' => int (0 = no discount)].
  */
-function lx_price(array $cfg, string $plan, string $period): ?array {
-    $base = $cfg['prices'][$plan][$period] ?? null;
-    if (!is_int($base) || $base < 1000) return null;
-    $d = $cfg['sale'][$plan][$period] ?? null;
+function lx_ai_ready(array $cfg): bool {
+    $a = $cfg['ai'] ?? [];
+    return !empty($a['key']) && !empty($a['model']) && str_starts_with($a['endpoint'] ?? '', 'https://') && function_exists('curl_init');
+}
+/** Applies a saved discount (['percent' => n] or ['price' => n]) to a base price. */
+function lx_discount(int $base, ?array $d): array {
     $price = $base;
     if (!empty($d['price'])) $price = (int)$d['price'];
     elseif (!empty($d['percent'])) $price = (int)round($base * (100 - (int)$d['percent']) / 100);
     if ($price < 1000 || $price >= $base) return ['base' => $base, 'price' => $base, 'percent' => 0];
     return ['base' => $base, 'price' => $price, 'percent' => (int)max(1, round(($base - $price) * 100 / $base))];
+}
+function lx_price(array $cfg, string $plan, string $period): ?array {
+    if ($plan === 'max' && (!lx_ai_ready($cfg) || empty($cfg['ai']['monthly']['max']))) return null;
+    if (!in_array($period,['month','quarter','year'],true) || !in_array($plan,['pro','max'],true)) return null;
+    $base = $cfg['prices'][$plan][$period] ?? null;
+    if (!is_int($base) || $base < 1000) return null;
+    return lx_discount($base, $cfg['sale'][$plan][$period] ?? null);
 }
 
 function lx_plans(array $cfg): array {
@@ -62,6 +71,7 @@ function lx_plans(array $cfg): array {
         'payments' => !empty($cfg['zarinpal_merchant_id']),
         'prices' => $prices,
         'discounts' => $discounts ?: new stdClass(),
+        'ai' => lx_ai_ready($cfg) && max(array_map('intval', array_values($cfg['ai']['monthly'] ?? [0])) ?: [0]) > 0,
     ];
 }
 
@@ -100,10 +110,11 @@ function lx_public_url(array $cfg): string {
 function lx_checkout(PDO $pdo, array $cfg, array $user, array $in): array {
     $plan = (string)($in['plan'] ?? '');
     $period = (string)($in['period'] ?? '');
+    if ($plan==='pro' && lx_plan($pdo,(int)$user['id'])['plan']==='max') throw new ApiError(409,'Wait for Max to expire before switching to Pro.');
     $amount = lx_price($cfg, $plan, $period)['price'] ?? null;
     if ($amount === null) throw new ApiError(400, 'This plan cannot be bought.');
     if (empty($cfg['zarinpal_merchant_id'])) throw new ApiError(503, 'Payments are not set up yet.');
-    [$url, $authority] = lx_gateway_start($cfg, $user, $amount, 'LexiBox ' . strtoupper($plan) . ' - ' . ($period === 'year' ? '1 year' : '1 month'));
+    [$url, $authority] = lx_gateway_start($cfg, $user, $amount, 'LexiBox ' . strtoupper($plan) . ' - ' . ($period === 'year' ? '1 year' : ($period === 'quarter' ? '3 months' : '1 month')));
     $pdo->prepare('INSERT INTO payments (user_id, plan, period, amount, authority, status, created_at) VALUES (?,?,?,?,?,?,?)')
         ->execute([$user['id'], $plan, $period, $amount, $authority, 'pending', lx_now()]);
     return ['url' => $url];
@@ -174,7 +185,7 @@ function lx_pay_return(PDO $pdo, array $cfg, array $query): array {
     $n->execute([$ref, lx_now(), $p['id']]);
     if ($n->rowCount() === 1) {
         if ($p['plan'] === 'item') lx_give_item($pdo, (int)$p['user_id'], (int)$p['item_id'], 'buy');
-        else lx_set_plan($pdo, (int)$p['user_id'], (string)$p['plan'], $p['period'] === 'year' ? 365 : 30);
+        else lx_set_plan($pdo, (int)$p['user_id'], (string)$p['plan'], $p['period'] === 'year' ? 365 : ($p['period'] === 'quarter' ? 90 : 30));
     }
     $pdo->commit();
     return ['ok' => true, 'message' => 'Payment confirmed.', 'ref' => $ref];

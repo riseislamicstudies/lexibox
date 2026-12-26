@@ -23,7 +23,7 @@ function fresh(): PDO {
     if (getenv('LEXIBOX_TEST_MYSQL')) {
         [$dsn, $u, $pw] = explode('|', getenv('LEXIBOX_TEST_MYSQL'));
         $pdo = new PDO($dsn, $u, $pw, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-        foreach (['attempts', 'entries', 'tokens', 'payments', 'users', 'settings', 'items', 'owned', 'migrations'] as $t) $pdo->exec("DROP TABLE IF EXISTS $t");
+        foreach (['sync_extra', 'attempts', 'entries', 'tokens', 'payments', 'users', 'settings', 'items', 'owned', 'migrations'] as $t) $pdo->exec("DROP TABLE IF EXISTS $t");
         lx_migrate($pdo);
         return $pdo;
     }
@@ -94,7 +94,7 @@ $s = lx_sync($pdo, $cfg, $a, ['cursor' => 3, 'entries' => [card('c1', '2026-01-0
 ok('the device that pushed gets the merged card back (with the other reviews)', count($s['entries']) === 1 && count($s['entries'][0]['history']) === 2);
 $all = lx_sync($pdo, $cfg, $a, ['cursor' => 0, 'entries' => []]);
 $c1 = array_values(array_filter($all['entries'], fn($e) => $e['id'] === 'c1'))[0];
-ok('two devices reviewing the same card: both reviews are kept', count($c1['history']) === 2 && $c1['reps'] === 1 && $c1['lapses'] === 1, json_encode($c1));
+ok('two devices reviewing the same card: both reviews are kept', count($c1['history']) === 2 && $c1['reps'] === 2 && $c1['lapses'] === 1, json_encode($c1));
 ok('the later change decides the schedule', $c1['box'] === 1);
 
 lx_sync($pdo, $cfg, $a, ['cursor' => 0, 'entries' => [card('c1', '2026-01-01T00:00:00.000Z', ['word' => 'stale'])]]);
@@ -200,15 +200,15 @@ $old = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE
 // a database as the first release made it: no plan columns, no list of installed updates
 (require __DIR__ . '/../migrations/001_initial.php')['run']($old, 'sqlite');
 $old->exec("INSERT INTO users (email, pass_hash, seq, created_at) VALUES ('old@example.com', '" . password_hash('old password', PASSWORD_DEFAULT) . "', 0, '2026-01-01T00:00:00.000Z')");
-ok('all updates are pending on an old database', count(lx_pending($old)) === 4);
+ok('all updates are pending on an old database', count(lx_pending($old)) === 6);
 $tok = lx_login($old, ['email' => 'old@example.com', 'password' => 'old password'], 'm')['token'];
 ok('sign-in works before the database is updated', lx_auth($old, 'Bearer ' . $tok)['email'] === 'old@example.com');
 ok('settings fall back to config.php before the update', lx_load_settings($old, $cfg) === $cfg);
-ok('the updates install', lx_migrate($old) === ['001_initial', '002_plans', '003_admin', '004_store']);
+ok('the updates install', lx_migrate($old) === ['001_initial', '002_plans', '003_admin', '004_store', '005_sync_extra', '006_ai']);
 ok('nothing is pending afterwards and a second press does nothing', lx_pending($old) === [] && lx_migrate($old) === []);
 ok('the old user is kept, on the Free plan', $old->query('SELECT plan, blocked FROM users')->fetch() == ['plan' => 'free', 'blocked' => 0]);
 $old->exec('DELETE FROM migrations');
-ok('running an update again is harmless', count(lx_migrate($old)) === 4);
+ok('running an update again is harmless', count(lx_migrate($old)) === 6);
 
 /* ---- admin panel actions */
 $pdo = fresh();
@@ -313,6 +313,12 @@ ok('checkout charges the discounted price', str_ends_with(lx_checkout($pdo, arra
 unset($GLOBALS['LEXIBOX_HTTP']);
 lx_admin_action($pdo, $scfg, 'settings', ['month' => '49000', 'year' => '490000']);
 ok('empty boxes remove the discount', lx_price(lx_load_settings($pdo, $scfg), 'pro', 'month')['percent'] === 0);
+
+lx_admin_action($pdo, $scfg, 'settings', ['month' => '49000', 'year' => '490000', 'quarter' => '130000', 'max_month' => '149000', 'off_by_max_month' => 'percent', 'off_percent_max_month' => '10', 'off_by_quarter' => 'price', 'off_price_quarter' => '117000']);
+$all6 = lx_load_settings($pdo, $scfg);
+ok('Max and quarterly prices take discounts too', lx_discount($all6['prices']['max']['month'], $all6['sale']['max']['month'])['price'] === 134100 && lx_price($all6, 'pro', 'quarter')['percent'] === 10);
+throws('a discount needs a base price', 400, fn() => lx_admin_action($pdo, $scfg, 'settings', ['month' => '49000', 'year' => '490000', 'max_year' => '', 'off_by_max_year' => 'percent', 'off_percent_max_year' => '10']));
+lx_admin_action($pdo, $scfg, 'settings', ['month' => '49000', 'year' => '490000', 'quarter' => '', 'max_month' => '']);
 
 // upload in pieces
 $piece = tempnam(sys_get_temp_dir(), 'lx');

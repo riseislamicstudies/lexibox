@@ -30,26 +30,58 @@
 
   function dk(base, id) { return !id || id === 'main' ? base : base + ':' + id; }
 
-  var track = null;    // {dirty: Map(id -> version), tomb: Map(id -> time), ver}
-
-  function persistTrack() {
-    if (!track) return Promise.resolve();
-    return Promise.all([
-      call('put', 'kv', Array.from(track.dirty.keys()), 'syncDirty'),
-      call('put', 'kv', Array.from(track.tomb.entries()).map(function (p) { return { id: p[0], at: p[1] }; }), 'syncTomb')
-    ]);
+  // Queue and card stores are different transactions on native and web. Persist intent first;
+  // reconcile an interrupted write against actual card presence before sending anything.
+  var track = null, serial = Promise.resolve(), queueKey = 'syncQueue2';
+  function exclusive(fn) {
+    var locks = root.navigator && root.navigator.locks;
+    var next = serial.then(function () { return locks ? locks.request('lexibox:cards', fn) : fn(); });
+    serial = next.catch(function () {});
+    return next;
   }
-  function changed() { if (Store.changes.onChange) { try { Store.changes.onChange(); } catch (e) { /* ignore */ } } }
-  function markDirty(ids, opts) {
-    if (!track || (opts && opts.fromSync)) return Promise.resolve();
-    ids.forEach(function (id) { track.dirty.set(id, ++track.ver); track.tomb.delete(id); });
-    return persistTrack().then(changed);
+  function snapshot() {
+    return track ? { ids: Array.from(track.dirty, ([id,v])=>({id,v})), tombs: Array.from(track.tomb, ([id,at])=>({id,at})) } : {ids:[], tombs:[]};
   }
-  function markDeleted(id, opts) {
-    if (!track || (opts && opts.fromSync)) return Promise.resolve();
+  async function loadQueue() {
+    var q = await Store.getKV(queueKey);
+    if (!q) return;
+    if (!q.active) { track = null; return; }
+    track = { owner:q.owner, ver:q.ver, dirty:new Map(q.dirty), tomb:new Map(q.tomb) };
+  }
+  function saveQueue(active) {
+    return Store.setKV(queueKey, {active:active!==false, owner:track.owner, ver:track.ver, dirty:Array.from(track.dirty), tomb:Array.from(track.tomb)});
+  }
+  function dirty(id) { track.dirty.set(id, ++track.ver); track.tomb.delete(id); }
+  function deleted(id) {
     track.dirty.delete(id);
-    track.tomb.set(id, new Date().toISOString());
-    return persistTrack().then(changed);
+    track.tomb.set(id, new Date(Math.max(Date.now(), Date.parse(track.tomb.get(id) || '')+1 || 0)).toISOString());
+  }
+  function changed() { if (Store.changes.onChange) { try { Store.changes.onChange(); } catch (e) {} } }
+  function local(items, remove, opts) {
+    return exclusive(async function () {
+      await loadQueue();
+      var mark = track && !(opts && opts.fromSync);
+      if (mark) {
+        if (remove != null) deleted(remove); else items.forEach(e=>dirty(e.id));
+        await saveQueue();
+      }
+      if (remove != null) await call('delete','entries',remove);
+      else await call('putMany','entries',items);
+      if (mark) changed();
+      if (Store.onCards) Store.onCards();
+    });
+  }
+  function ack(snap) {
+    snap.ids.forEach(x=>{ if (track.dirty.get(x.id)===x.v) track.dirty.delete(x.id); });
+    snap.tombs.forEach(t=>{ if (track.tomb.get(t.id)===t.at) track.tomb.delete(t.id); });
+  }
+  async function readState(owner) {
+    await loadQueue();
+    if (!track || (track.owner && track.owner!==owner)) throw new Error('Account changed. Reload the app.');
+    var entries = await Store.getEntries(), ids = new Set(entries.map(e=>e.id)), repaired = false;
+    track.tomb.forEach((at,id)=>{ if (ids.has(id)) { dirty(id); repaired=true; } });
+    if (repaired) await saveQueue();
+    return { entries, snap:snapshot() };
   }
 
   function call(method, name, a, b) {
@@ -63,19 +95,18 @@
 
     getEntries: function () { return call('getAll', 'entries').then(function (r) { return r || []; }); },
     // opts.fromSync: the change came from the server, so it is not a local change to send back.
-    putEntry: function (e, opts) {
-      return call('put', 'entries', e).then(function () { return markDirty([e.id], opts); });
-    },
-    putEntries: function (list, opts) {
-      return call('putMany', 'entries', list).then(function () { return markDirty(list.map(function (e) { return e.id; }), opts); });
-    },
-    deleteEntry: function (id, opts) {
-      return call('delete', 'entries', id).then(function () { return markDeleted(id, opts); });
-    },
-    clearEntries: function () { return call('clear', 'entries'); },
+    putEntry: function (e, opts) { return local([e],null,opts); },
+    putEntries: function (list, opts) { return local(list,null,opts); },
+    deleteEntry: function (id, opts) { return local([],id,opts); },
+    clearEntries: function () { return exclusive(async function () {
+      await loadQueue();
+      if (track) { (await Store.getEntries()).forEach(e=>deleted(e.id)); await saveQueue(); }
+      await call('clear','entries'); if (track) changed();
+      if (Store.onCards) Store.onCards();
+    }); },
 
     getKV: function (k) { return call('get', 'kv', k); },
-    setKV: function (k, v) { return call('put', 'kv', v, k); },
+    setKV: function (k, v) { return call('put', 'kv', v, k).then(function () { if (Store.onKV) Store.onKV(k); }); },
 
     /*
      * Dictionaries (several can be kept). A dictionary file (a Blob) and its parsed index are stored
@@ -100,43 +131,47 @@
     putBook: function (id, doc) { return call('put', 'blobs', doc, 'book:' + id); },
     deleteBook: function (id) { return call('delete', 'blobs', 'book:' + id); },
 
-    clearAll: function () { track = null; return Promise.all([call('clear', 'entries'), call('clear', 'kv')]); },
-
-    /*
-     * Which cards changed on this device since the last sync (used by js/sync.js). Only recorded
-     * while tracking is on, i.e. while the user is signed in.
-     */
+    clearAll: function () { return exclusive(async function () {
+      track = null; await call('clear','entries'); await call('clear','kv');
+      if (Store.onWipe) Store.onWipe();
+    }); },
     changes: {
-      // Start recording. With allEntries (first sync after signing in) every card counts as changed.
-      enable: function (allEntries) {
-        return Promise.all([call('get', 'kv', 'syncDirty'), call('get', 'kv', 'syncTomb')]).then(function (r) {
-          track = { dirty: new Map(), tomb: new Map(), ver: 0 };
-          (r[0] || []).forEach(function (id) { track.dirty.set(id, 0); });
-          (r[1] || []).forEach(function (t) { track.tomb.set(t.id, t.at); });
-          (allEntries || []).forEach(function (e) { track.dirty.set(e.id, 0); });
-          return persistTrack();
+      enable: function (allEntries, owner) {
+        return exclusive(async function () {
+          var q = await Store.getKV(queueKey);
+          if (!q) {
+            var old = await Store.getKV('syncDirty'), tomb = await Store.getKV('syncTomb');
+            q = {ver:0, dirty:(old||[]).map(id=>[id,0]), tomb:(tomb||[]).map(t=>[t.id,t.at])};
+          }
+          var same = !q.owner || q.owner === owner;
+          track = {owner, ver:q.ver, dirty:new Map(same?q.dirty:[]), tomb:new Map(same?q.tomb:[])};
+          if (allEntries) (await Store.getEntries()).forEach(e=>dirty(e.id));
+          await saveQueue();
         });
       },
-      disable: function () {
+      disable: function (erase) { return exclusive(async function () {
+        await loadQueue();
+        if (erase) await Store.setKV(queueKey,{active:false,ver:0,dirty:[],tomb:[]});
+        else if (track) await saveQueue(false);
         track = null;
-        return Promise.all([call('delete', 'kv', 'syncDirty'), call('delete', 'kv', 'syncTomb')]);
-      },
+      }); },
       enabled: function () { return !!track; },
-      // What to send now. Pass the result to done() once the server has accepted it.
-      snapshot: function () {
-        if (!track) return { ids: [], tombs: [] };
-        return {
-          ids: Array.from(track.dirty.entries()).map(function (p) { return { id: p[0], v: p[1] }; }),
-          tombs: Array.from(track.tomb.entries()).map(function (p) { return { id: p[0], at: p[1] }; })
-        };
-      },
-      done: function (snap) {
-        if (!track) return Promise.resolve();
-        snap.ids.forEach(function (x) { if (track.dirty.get(x.id) === x.v) track.dirty.delete(x.id); });
-        snap.tombs.forEach(function (t) { if (track.tomb.get(t.id) === t.at) track.tomb.delete(t.id); });
-        return persistTrack();
-      },
-      onChange: null     // set to a function: called after a local change was recorded
+      snapshot,
+      done: function (snap) { return exclusive(async function () {
+        await loadQueue(); if (!track) return; ack(snap); await saveQueue();
+      }); },
+      read: function (owner) { return exclusive(()=>readState(owner)); },
+      // Re-read under the same lock as local writes. Never apply a response over a pending edit.
+      commit: function (owner, done, decide) { return exclusive(async function () {
+        var current = await readState(owner);
+        ack(done);
+        var delta = decide(current.entries, snapshot());
+        if (delta.write.length) await call('putMany','entries',delta.write);
+        for (var id of delta.remove) await call('delete','entries',id);
+        await saveQueue();
+        return !!(delta.write.length || delta.remove.length);
+      }); },
+      onChange: null
     },
 
     // Ask the browser not to evict our data under storage pressure.

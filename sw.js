@@ -9,31 +9,41 @@
  */
 'use strict';
 
-var CACHE = 'dictionary-notebook-shell-v18';
+var CACHE = 'lexibox-2-rc2-' + self.registration.scope;
 var SHELL = [
-  './',
-  'index.html',
-  'manifest.webmanifest',
-  'css/style.css',
-  'js/config.js',
-  'js/fsrs.js',
-  'js/sync.js',
-  'js/i18n.js',
-  'js/shop.js',
-  'js/leitner.js',
-  'js/mdict.js',
-  'js/storage/memory.js',
-  'js/storage/indexeddb.js',
-  'js/storage/sqlite.js',
-  'js/store.js',
-  'js/render.js',
-  'js/zip.js',
-  'js/docs.js',
-  'js/reader.js',
-  'js/media.js',
-  'js/app.js',
-  'icons/icon-192.png',
-  'icons/icon-512.png'
+  "./",
+  "index.html",
+  "manifest.webmanifest",
+  "js/app.js",
+  "js/config.js",
+  "js/docs.js",
+  "js/fsrs.js",
+  "js/i18n.js",
+  "js/insights.js",
+  "js/leitner.js",
+  "js/mdict.js",
+  "js/media.js",
+  "js/pdfjs/pdf.min.js",
+  "js/pdfjs/pdf.worker.min.js",
+  "js/reader.js",
+  "js/reading-plus.js",
+  "js/render.js",
+  "js/shop.js",
+  "js/storage/indexeddb.js",
+  "js/storage/memory.js",
+  "js/storage/sqlite.js",
+  "js/store.js",
+  "js/studio.js",
+  "js/sync-plus.js",
+  "js/sync.js",
+  "js/tutor.js",
+  "js/zip.js",
+  "icons/icon-192.png",
+  "icons/icon-512.png",
+  "icons/icon-maskable-512.png",
+  "css/reading-plus.css",
+  "css/studio.css",
+  "css/style.css"
 ];
 
 self.addEventListener('install', function (event) {
@@ -47,7 +57,7 @@ self.addEventListener('install', function (event) {
 self.addEventListener('activate', function (event) {
   event.waitUntil(
     caches.keys()
-      .then(function (keys) { return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); })); })
+      .then(function (keys) { return Promise.all(keys.filter(function (k) { return k !== CACHE && ((k.startsWith('lexibox-') && k.endsWith(self.registration.scope)) || k.startsWith('dictionary-notebook-shell-')); }).map(function (k) { return caches.delete(k); })); })
       .then(function () { return self.clients.claim(); })
   );
 });

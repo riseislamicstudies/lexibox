@@ -31,8 +31,10 @@ function lx_merge_entry(array $a, array $b): array {
         return strcmp(lx_event_key($x), lx_event_key($y));
     });
     $out['history'] = $hist;
-    $out['reps'] = max((int)($a['reps'] ?? 0), (int)($b['reps'] ?? 0));
-    $out['lapses'] = max((int)($a['lapses'] ?? 0), (int)($b['lapses'] ?? 0));
+    // Unique events give a lower bound; older imports can lack history.
+    $out['reps'] = max(count($hist), (int)($a['reps'] ?? 0), (int)($b['reps'] ?? 0));
+    $misses = count(array_filter($hist, fn($h) => ($h['ok'] ?? null) === false));
+    $out['lapses'] = max($misses, (int)($a['lapses'] ?? 0), (int)($b['lapses'] ?? 0));
     $out['updated'] = $ua > $ub ? $ua : $ub;
     $la = (string)($a['lastReview'] ?? '');
     $lb = (string)($b['lastReview'] ?? '');

@@ -470,10 +470,55 @@
 
   /* ---------------------------------------------------------------- entry points */
 
+  // Mozilla PDF.js 6.5.438 legacy ESM build (Apache-2.0, pdfjs/LICENSE.txt).
+  // Reflow local text only. No embedded actions, rendering, remote fonts or OCR.
+  var pdfWorker = typeof document !== 'undefined' && document.currentScript ?
+    new URL('pdfjs/pdf.worker.min.js', document.currentScript.src).href : '';
+  async function openPDF(file, title) {
+    var fa = root.I18N && root.I18N.lang === 'fa';
+    var lib;
+    try { lib = await import('./pdfjs/pdf.min.js'); }
+    catch (e) { throw new Error(fa ? 'بارگذاری PDF.js ممکن نشد. مرورگر را به‌روز کنید.' : 'Cannot load local PDF.js. Try a current browser.'); }
+    lib.GlobalWorkerOptions.workerSrc = pdfWorker;
+    var task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), disableWorkerRendering: true,
+      useWasm: false, useWorkerFetch: false, disableFontFace: true, useSystemFonts: true });
+    var sections = [], chars = 0;
+    try {
+      var pdf = await task.promise;
+      for (var p = 1; p <= pdf.numPages; p++) {
+        var page = await pdf.getPage(p), content = await page.getTextContent();
+        var lines = [], line = '';
+        for (var item of content.items) {
+          if (typeof item.str !== 'string') continue;
+          line += item.str;
+          if (item.hasEOL) { if (line.trim()) lines.push(line.trim()); line = ''; }
+        }
+        if (line.trim()) lines.push(line.trim());
+        page.cleanup();
+        if (!lines.length) continue;
+        // Preserve the original PDF page number even when scanned pages are skipped.
+        var text = lines.join(' ').replace(/([a-z])- ([a-z])/g, '$1$2');
+        chars += text.length;
+        if (chars > 10000000) throw new Error(fa ? 'متن PDF بیش از حد طولانی است.' : 'PDF text exceeds 10 million characters.');
+        sections.push({ title: (fa ? 'صفحهٔ ' : 'Page ') + p, blocks: textToBlocks(text), pdfPage: p });
+      }
+      if (!sections.length) throw new Error(fa ? 'این PDF متن قابل استخراج ندارد. ابتدا آن را با OCR به متن تبدیل کنید.' : 'No extractable text in this PDF. Scans need OCR first.');
+      var doc = finalize({ sections: sections }, title, 'pdf');
+      doc.sections.forEach(function (s, i) { s.pdfPage = sections[i].pdfPage; });
+      doc.pageCount = pdf.numPages;
+      return doc;
+    } catch (e) {
+      if (e.name === 'PasswordException') throw new Error(fa ? 'نسخهٔ بدون رمز PDF را انتخاب کنید.' : 'Choose a PDF without password protection.');
+      if (e.name === 'InvalidPDFException') throw new Error(fa ? 'فایل PDF نامعتبر است.' : 'This PDF is invalid.');
+      throw e;
+    } finally { await task.destroy(); }
+  }
+
   async function open(file) {
     if (file.size > MAX_FILE) throw new Error('This file is too large to open (limit 40 MB).');
     var name = file.name || '', ext = (name.split('.').pop() || '').toLowerCase();
     var head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    if (ext === 'pdf' || file.type === 'application/pdf' || String.fromCharCode.apply(null, head) === '%PDF') return openPDF(file, baseName(name));
     if (head[0] === 0x50 && head[1] === 0x4b) {
       var zip = await Zip.open(file);
       if (zip.has('META-INF/container.xml')) return finalize(await parseEpub(zip), baseName(name), 'epub');

@@ -83,6 +83,13 @@
     return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
   }
 
+  function labels(e) {
+    var out = {};
+    for (const k of ['deck','bookTitle','originUrl','bookSig']) if(typeof e[k]==='string'&&e[k])out[k]=e[k].slice(0,k==='originUrl'?2048:512);
+    if(Array.isArray(e.tags)&&e.tags.length)out.tags=Array.from(new Set(e.tags.filter(t=>typeof t==='string').map(t=>t.trim().slice(0,48)).filter(Boolean))).slice(0,24);
+    if(e.bookPos&&Number.isInteger(e.bookPos.s)&&Number.isInteger(e.bookPos.b))out.bookPos={s:e.bookPos.s,b:e.bookPos.b,a:Number.isSafeInteger(e.bookPos.a)?e.bookPos.a:0};
+    return out;
+  }
   function newEntry(fields, today, nowIso) {
     today = today || todayStr();
     nowIso = nowIso || new Date().toISOString();
@@ -91,7 +98,7 @@
       word: String(fields.word || '').trim(),
       definition: String(fields.definition || '').trim(),
       context: String(fields.context || '').trim(),
-      source: String(fields.source || ''),
+      source: String(fields.source || ''), ...labels(fields),
       created: nowIso, updated: nowIso,
       box: 1, due: today, learned: false,
       reps: 0, lapses: 0, lastReview: null, fsrs: null, history: []
@@ -113,7 +120,7 @@
     var due = isDateStr(raw.due) ? raw.due : (learned ? null : (today || todayStr()));
     var nowIso = new Date().toISOString();
     return {
-      id: raw.id, word: word,
+      id: raw.id, word: word, ...labels(raw),
       definition: typeof raw.definition === 'string' ? raw.definition : '',
       context: typeof raw.context === 'string' ? raw.context : '',
       source: typeof raw.source === 'string' ? raw.source : '',
@@ -280,7 +287,7 @@
     ];
     entries.forEach(function (e) {
       var f = cardFaces(e, settings);
-      lines.push([csvField(e.id), csvField(f.front), csvField(f.back), csvField(tag)].join('\t'));
+      lines.push([csvField(e.id), csvField(f.front), csvField(f.back), csvField([tag,...(e.tags||[]).map(t=>t.replace(/\s+/g,'-'))].filter(Boolean).join(' '))].join('\t'));
     });
     return lines.join('\n') + '\n';
   }
@@ -338,8 +345,10 @@
       return kx < ky ? -1 : kx > ky ? 1 : 0;
     });
     out.history = hist;
-    out.reps = Math.max(a.reps || 0, b.reps || 0);
-    out.lapses = Math.max(a.lapses || 0, b.lapses || 0);
+    // Unique events give a lower bound; older imports can lack history.
+    out.reps = Math.max(hist.length, a.reps || 0, b.reps || 0);
+    var misses = hist.filter(function (h) { return h.ok === false; }).length;
+    out.lapses = Math.max(misses, a.lapses || 0, b.lapses || 0);
     out.updated = ua > ub ? ua : ub;
     var la = a.lastReview || '', lb = b.lastReview || '';
     out.lastReview = (la > lb ? la : lb) || null;

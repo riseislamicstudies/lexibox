@@ -57,6 +57,7 @@
       var e = document.createElement(TAGS[b.t] || 'p');
       e.className = 'b-' + b.t;
       e.setAttribute('data-i', String(i));
+      e.dir = 'auto';
       if (b.h) e.innerHTML = b.h;                          // inline markup produced by docs.js (escaped text + a few tags)
       if (b.d) e.style.marginLeft = (b.d * 1.2) + 'em';
       frag.appendChild(e);
@@ -64,13 +65,48 @@
     var flow = $('rd-flow');
     flow.textContent = '';
     flow.appendChild(frag);
+    root.dispatchEvent(new Event('lx:section'));
   }
 
-  function pageForBlock(b) {
-    var kids = $('rd-flow').children;
+  // Offsets in block.textContent survive font changes and column reflow.
+  function pageForBlock(b, a) {
+    var flow = $('rd-flow'), kids = flow.children;
     if (!kids.length) return 0;
-    var e = kids[Math.min(b, kids.length - 1)];
-    return clamp(Math.floor((e.offsetLeft + 2) / S.step), 0, S.pages - 1);
+    var e = kids[clamp(b, 0, kids.length - 1)], x = e.offsetLeft;
+    if (a > 0 && a < e.textContent.length) {
+      var r = rangeFromOffsets(e, a, a + 1), rect = r && r.getClientRects()[0];
+      if (rect) x = rect.left - flow.getBoundingClientRect().left;
+    }
+    return clamp(Math.floor((x + 2) / S.step), 0, S.pages - 1);
+  }
+
+  function pageAnchor() {
+    var flow = $('rd-flow'), kids = flow.children, b = currentBlock();
+    if (!S.page || !kids.length || !flow.clientWidth) return { s: S.sec, b: b, a: 0 };
+    if (b && pageForBlock(b) >= S.page) b--;
+    // A column can start in a paragraph that began several pages ago.
+    while (b > 0 && pageForBlock(b) >= S.page) b--;
+    for (; b < kids.length; b++) {
+      if (pageForBlock(b) >= S.page) return { s: S.sec, b: b, a: 0 };
+      var len = kids[b].textContent.length;
+      if (!len || pageForBlock(b, len - 1) < S.page) continue;
+      var lo = 0, hi = len - 1;
+      while (lo < hi) {
+        var mid = Math.floor((lo + hi) / 2);
+        if (pageForBlock(b, mid) < S.page) lo = mid + 1;
+        else hi = mid;
+      }
+      return { s: S.sec, b: b, a: lo };
+    }
+    return { s: S.sec, b: currentBlock(), a: 0 };
+  }
+
+  function jump(pos) {
+    if (!S.doc || !pos || !S.doc.sections[pos.s] || !S.doc.sections[pos.s].blocks[pos.b]) return false;
+    hideSheet(); closeDrawer();
+    if (S.sec !== pos.s) gotoSection(pos.s, pos, true);
+    else setPage(pageForBlock(pos.b, pos.a), false);
+    return true;
   }
 
   // Index of the first block shown on the current page (used to remember the position).
@@ -86,7 +122,7 @@
     S.sec = clamp(i, 0, S.doc.sections.length - 1);
     renderSection();
     measure();
-    var p = where === 'end' ? S.pages - 1 : (typeof where === 'number' ? pageForBlock(where) : 0);
+    var p = where === 'end' ? S.pages - 1 : (typeof where === 'number' ? pageForBlock(where) : pageForBlock(where.b, where.a));
     setPage(p, false);
     if (!noFade && !reduced()) restart($('rd-flow'), 'rd-fade');
   }
@@ -99,6 +135,8 @@
     clearWord();
     setShift(0);
     footer();
+    S.anchor = pageAnchor();
+    root.dispatchEvent(new Event('lx:page'));
     schedulePos();
   }
 
@@ -147,15 +185,15 @@
     clearTimeout(posTimer);
     posTimer = setTimeout(function () { if (S.doc && cb.onPosition) cb.onPosition(getPos()); }, 500);
   }
-  function getPos() { return { s: S.sec, b: currentBlock() }; }
+  function getPos() { return S.pendingBlock && S.dirty ? S.pendingBlock : (S.anchor || pageAnchor()); }
 
   function relayout() {
     if (!S.doc) return;
     if ($('rd-view').clientWidth === 0) return;
-    var anchor = S.dirty ? S.pendingBlock : currentBlock();
+    var anchor = getPos();
     if (!layout()) return;
     measure();
-    setPage(pageForBlock(anchor || 0), false);
+    setPage(pageForBlock(anchor.b, anchor.a), false);
     if (S.sheetOpen) ensureVisible();
   }
 
@@ -172,7 +210,7 @@
     $('pf-bigger').disabled = S.prefs.scale >= MAX_SCALE - 0.001;
   }
   function changePrefs(patch, relayoutNow) {
-    var anchor = S.doc && !S.dirty ? currentBlock() : 0;
+    var anchor = S.doc ? getPos() : null;
     Object.keys(patch).forEach(function (k) { S.prefs[k] = patch[k]; });
     applyPrefs();
     if (S.doc && relayoutNow) { S.pendingBlock = anchor; S.dirty = true; relayout(); }
@@ -314,7 +352,7 @@
       sentence = bt.slice(b[0], b[1]).replace(/\s+/g, ' ').trim();
       if (b[0] > 0 || b[1] < bt.length) sentRange = rangeFromOffsets(block, b[0], b[1]);
     }
-    return { word: text.slice(s, e).replace(/­/g, ''), sentence: sentence, range: wr, sentRange: sentRange };
+    return { pos: { s: S.sec, b: +block.dataset.i, a: i0, end: i0 + e - s, startSentence: b[0], endSentence: b[1] }, word: text.slice(s, e).replace(/­/g, ''), sentence: sentence, range: wr, sentRange: sentRange };
   }
 
   function clearWord() {
@@ -371,7 +409,7 @@
   function bindGrip() {
     var grip = $('sheet-grip'), pane = $('dict-pane'), g = null;
     grip.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('#sheet-hide')) return;
+      if (e.target.closest('button')) return;
       g = { y: e.clientY, h: sheetPx(), id: e.pointerId };
       grip.setPointerCapture(e.pointerId);
       pane.classList.add('dragging');
@@ -481,7 +519,9 @@
       else hideSheet();
       return;
     }
+    clearWord();
     markWord(hit);
+    root.dispatchEvent(new CustomEvent('lx:word', { detail: hit }));
     showSheet();
     if (cb.onWord) cb.onWord(hit.word, hit.sentence);
   }
@@ -496,7 +536,8 @@
     renderToc();
     var sec = pos && doc.sections[pos.s] ? pos.s : 0;
     S.sec = sec;
-    S.pendingBlock = pos && typeof pos.b === 'number' ? pos.b : 0;
+    S.anchor = null;
+    S.pendingBlock = pos && Number.isInteger(pos.b) ? pos : { s: sec, b: 0 }; 
     S.dirty = true;
     if (layout()) gotoSection(sec, S.pendingBlock, true);
     else { renderSection(); footerSafe(); }
@@ -504,7 +545,9 @@
   function footerSafe() { $('rd-title').textContent = S.doc.title; $('rd-pos').textContent = ''; $('rd-prog').style.width = '0'; }
 
   function close() {
+    clearTimeout(posTimer);
     S.doc = null;
+    root.dispatchEvent(new Event('lx:section'));
     clearWord();
     setShift(0);
     S.sheetOpen = false;
@@ -545,6 +588,7 @@
     init: init, load: load, close: close, relayout: relayout,
     showSheet: showSheet, hideSheet: hideSheet, openDrawer: openDrawer, closeDrawer: closeDrawer,
     isOpen: function () { return !!S.doc; }, getPos: getPos, getProgress: function () { return S.doc && S.pages ? progress() : 0; }, setPrefs: setPrefs, prefs: function () { return S.prefs; },
-    _state: S, _internals: { sentenceBounds: sentenceBounds }
+    jump: jump, pageOf: pageForBlock,
+    _state: S, _internals: { sentenceBounds: sentenceBounds, rangeFromOffsets: rangeFromOffsets }
   };
 })(window);

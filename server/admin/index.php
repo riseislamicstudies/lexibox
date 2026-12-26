@@ -211,7 +211,7 @@ function planTag(array $u): string {
 function paymentRow(array $r, string $csrf, bool $who): string {
     $names = ['paid' => ['موفق', 'good'], 'pending' => ['در انتظار', ''], 'failed' => ['ناموفق', 'bad']];
     [$label, $cls] = $names[$r['status']] ?? [$r['status'], ''];
-    $what = $r['plan'] === 'item' ? 'دیکشنری/کتاب' : h(ucfirst($r['plan'])) . ' ' . ($r['period'] === 'year' ? 'سالانه' : 'ماهانه');
+    $what = $r['plan'] === 'item' ? 'دیکشنری/کتاب' : h(ucfirst($r['plan'])) . ' ' . ($r['period'] === 'year' ? 'سالانه' : ($r['period']==='quarter'?'سه ماهه':'ماهانه'));
     return '<div class="row"><div>' . ($who && isset($r['email']) ? '<a class="ltr" href="?p=user&id=' . (int)$r['user_id'] . '">' . h($r['email']) . '</a><br>' : '')
         . '<b>' . num($r['amount']) . '</b> تومان · ' . $what
         . '<br><span class="muted">' . when($r['created_at'], true) . ($r['ref_id'] ? ' · کد پیگیری ' . h($r['ref_id']) : '') . '</span></div>'
@@ -345,14 +345,17 @@ if ($p === 'updates') {
     $title = 'پرداخت‌ها';
 } elseif ($p === 'settings') {
     $price = $cfg['prices']['pro'] ?? ['month' => 49000, 'year' => 490000];
-    $discount = function (string $period, string $label) use ($cfg) {
-        $d = $cfg['sale']['pro'][$period] ?? [];
+    // $key is the name of the price box: month, quarter, year, max_month, ...
+    $discount = function (string $key, string $label) use ($cfg) {
+        $tier = str_starts_with($key, 'max_') ? 'max' : 'pro';
+        $period = str_replace('max_', '', $key);
+        $d = $cfg['sale'][$tier][$period] ?? [];
         $by = !empty($d['price']) ? 'price' : (!empty($d['percent']) ? 'percent' : '');
-        $now = lx_price($cfg, 'pro', $period) ?: ['base' => 0, 'price' => 0, 'percent' => 0];
-        return '<fieldset class="off" data-period="' . $period . '"><legend>تخفیف ' . $label . '</legend>'
-            . '<input type="hidden" name="off_by_' . $period . '" value="' . $by . '">'
-            . '<label>درصد تخفیف<input type="number" name="off_percent_' . $period . '" min="0" max="99" dir="ltr" value="' . ($now['percent'] ?: '') . '"></label>'
-            . '<label>یا قیمت با تخفیف (تومان)<input type="number" name="off_price_' . $period . '" min="0" dir="ltr" value="' . ($now['percent'] ? $now['price'] : '') . '"></label>'
+        $now = lx_discount((int)($cfg['prices'][$tier][$period] ?? 0), $d);
+        return '<fieldset class="off" data-period="' . $key . '"><legend>تخفیف ' . $label . '</legend>'
+            . '<input type="hidden" name="off_by_' . $key . '" value="' . $by . '">'
+            . '<label>درصد تخفیف<input type="number" name="off_percent_' . $key . '" min="0" max="99" dir="ltr" value="' . ($now['percent'] ?: '') . '"></label>'
+            . '<label>یا قیمت با تخفیف (تومان)<input type="number" name="off_price_' . $key . '" min="0" dir="ltr" value="' . ($now['percent'] ? $now['price'] : '') . '"></label>'
             . '<p class="muted off-note">' . ($now['percent'] ? 'الان: ' . num($now['price']) . ' به‌جای ' . num($now['base']) . ' تومان (' . $now['percent'] . '٪ تخفیف)' : 'بدون تخفیف') . '</p></fieldset>';
     };
     $check = fn(string $name, bool $on, string $label) => '<label><input type="checkbox" name="' . $name . '" value="1"' . ($on ? ' checked' : '') . '> ' . $label . '</label>';
@@ -361,7 +364,11 @@ if ($p === 'updates') {
         . $check('require_plan', !array_key_exists('require_plan_for_sync', $cfg) || !empty($cfg['require_plan_for_sync']), 'همگام‌سازی فقط برای اشتراک‌دارها (خاموش = برای همه رایگان)')
         . '<label>قیمت Pro ماهانه (تومان)<input type="number" name="month" min="1000" dir="ltr" value="' . (int)$price['month'] . '" required></label>'
         . '<label>قیمت Pro سالانه (تومان)<input type="number" name="year" min="1000" dir="ltr" value="' . (int)$price['year'] . '" required></label>'
-        . $discount('month', 'ماهانه') . $discount('year', 'سالانه')
+        . '<label>Pro سه‌ماهه (تومان، خالی یعنی غیرفعال)<input type="number" name="quarter" min="1000" value="'.h((string)($price['quarter']??'')).'"></label>'
+        . '<p>Max فقط با تنظیم سرویس AI و سهمیه فعال می‌شود. خالی یعنی غیرفعال.</p>'
+        . implode('',array_map(fn($k,$label)=>'<label>Max '.$label.'<input type="number" name="max_'.$k.'" min="1000" value="'.h((string)($cfg['prices']['max'][$k]??'')).'"></label>', ['month','quarter','year'],['ماهانه','سه‌ماهه','سالانه']))
+        . $discount('month', 'Pro ماهانه') . $discount('quarter', 'Pro سه‌ماهه') . $discount('year', 'Pro سالانه')
+        . $discount('max_month', 'Max ماهانه') . $discount('max_quarter', 'Max سه‌ماهه') . $discount('max_year', 'Max سالانه')
         . '<p class="muted">فقط یکی از دو خانه را پر کنید؛ دیگری خودکار حساب می‌شود. برای برداشتن تخفیف، خانه‌ها را خالی کنید.</p>'
         . '<label>مرچنت کد زرین‌پال (خالی = پرداخت خاموش)<input name="merchant" dir="ltr" autocomplete="off" value="' . h($cfg['zarinpal_merchant_id'] ?? '') . '"></label>'
         . '<label>آدرس نسخه‌ی وب (لینک برگشت بعد از پرداخت)<input name="app_url" dir="ltr" placeholder="https://" value="' . h($cfg['app_url'] ?? '') . '"></label>'
