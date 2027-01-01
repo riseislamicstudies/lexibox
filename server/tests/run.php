@@ -333,5 +333,42 @@ ok('a path is reduced to the file name', $put('ab', 0, '../../up.txt', 2)['done'
 unlink($piece);
 array_map('unlink', glob("$libdir/*")); rmdir($libdir);
 
+// Cafe Bazaar purchases
+$pdo = fresh();
+$bcfg = ['prices' => ['pro' => ['month' => 49000, 'year' => 490000]], 'bazaar_token' => 'secret-token-123'];
+$pdo->exec("INSERT INTO users (email, pass_hash, created_at) VALUES ('a@b.co', 'x', '2026-01-01'), ('c@d.co', 'x', '2026-01-01')");
+[$ua, $uc] = $pdo->query('SELECT id, email FROM users ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+$ua['id'] = (int)$ua['id']; $uc['id'] = (int)$uc['id'];
+$asked = [];
+$answer = [200, ['purchaseState' => 0]];
+$GLOBALS['LEXIBOX_HTTP_GET'] = function (string $url, array $headers) use (&$asked, &$answer) { $asked[] = [$url, $headers]; return $answer; };
+$buy = fn(array $u, string $sku, string $token) => lx_bazaar($pdo, $bcfg, $u, ['sku' => $sku, 'token' => $token]);
+$r = $buy($ua, 'lexibox_pro_month', 'token-aaaaaa');
+ok('a real Bazaar purchase activates Pro', $r['ok'] && $r['plan'] === 'pro' && strtotime($r['until']) > time() + 29 * 86400);
+ok('Bazaar is asked with the package, product and secret header',
+    str_ends_with($asked[0][0], '/validate/app.lexibox.desktop/inapp/lexibox_pro_month/purchases/token-aaaaaa/') && in_array('CAFEBAZAAR-PISHKHAN-API-SECRET: secret-token-123', $asked[0][1], true));
+$again = $buy($ua, 'lexibox_pro_month', 'token-aaaaaa');
+ok('the same purchase is given only once', $again['until'] === $r['until'] && count($asked) === 1);
+throws('another account cannot reuse a purchase', 409, fn() => $buy($uc, 'lexibox_pro_month', 'token-aaaaaa'));
+$r2 = $buy($ua, 'lexibox_pro_year', 'token-bbbbbb');
+ok('buying again adds to the running plan', strtotime($r2['until']) > time() + 394 * 86400);
+$answer = [200, ['purchaseState' => 1]];
+throws('a refunded purchase gives nothing', 402, fn() => $buy($uc, 'lexibox_pro_month', 'token-cccccc'));
+$answer = [404, ['error' => 'not_found']];
+throws('an unknown purchase gives nothing', 400, fn() => $buy($uc, 'lexibox_pro_month', 'token-cccccc'));
+$answer = [200, []];
+throws('an answer without a state gives nothing', 402, fn() => $buy($uc, 'lexibox_pro_month', 'token-cccccc'));
+$answer = [401, []];
+throws('a refused API token is not the customer\'s fault', 502, fn() => $buy($uc, 'lexibox_pro_month', 'token-cccccc'));
+throws('an unknown product is refused', 400, fn() => $buy($uc, 'lexibox_free_forever', 'token-cccccc'));
+throws('a token that could change the address is refused', 400, fn() => $buy($uc, 'lexibox_pro_month', '../../x/y'));
+throws('without the API token nothing is sold', 503, fn() => lx_bazaar($pdo, ['bazaar_token' => ''], $uc, ['sku' => 'lexibox_pro_month', 'token' => 'token-cccccc']));
+ok('the app learns that Bazaar is on, not the token', lx_plans($bcfg)['bazaar'] === true && strpos(json_encode(lx_plans($bcfg)), 'secret-token') === false);
+ok('nothing was given for the refused ones', lx_plan($pdo, $uc['id'])['plan'] === 'free');
+$answer = [200, ['purchaseState' => 0]];
+lx_set_plan($pdo, $uc['id'], 'max', 30);
+throws('Pro waits while Max is running', 409, fn() => $buy($uc, 'lexibox_pro_month', 'token-dddddd'));
+unset($GLOBALS['LEXIBOX_HTTP_GET']);
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

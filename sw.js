@@ -9,12 +9,13 @@
  */
 'use strict';
 
-var CACHE = 'lexibox-2-rc2-' + self.registration.scope;
+var CACHE = 'lexibox-2-0-0-' + self.registration.scope;
 var SHELL = [
   "./",
   "index.html",
   "manifest.webmanifest",
   "js/app.js",
+  "js/bazaar.js",
   "js/config.js",
   "js/docs.js",
   "js/fsrs.js",

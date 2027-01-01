@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var app = null, catalog = null, kind = '', installed = {}, busy = false, waitingPayment = false;
+  var app = null, bazaarPrices = null, catalog = null, kind = '', installed = {}, busy = false, waitingPayment = false;
   var LEVELS = { any: 'Every level', beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' };
 
   function $(id) { return document.getElementById(id); }
@@ -151,9 +151,14 @@
     var have = localId(item), b;
     if (have) b = button(item.type === 'dict' ? 'Use' : 'Read now', '', function () { use(item, have); });
     else if (!app.sync.account()) b = button('Create a free account to download', 'primary', function () { app.openAccountDialog('up'); });
-    else if (item.price && !item.owned) {
+    else if (item.price && !item.owned && root.Bazaar.available()) {
+      var shown = bazaarPrices && bazaarPrices[root.Bazaar.product.item(item.id)];
+      b = button(shown ? 'Buy · ' + shown : !catalog.bazaar ? 'Payments open soon' : bazaarPrices ? 'Not available yet' : 'Loading…', 'primary', function () { buy(item); });
+      b.disabled = !shown;
+      if (shown) meta.lastChild.textContent = shown;
+    } else if (item.price && !item.owned) {
       b = button('Buy · ' + money(item.price) + ' Toman', 'primary', function () { buy(item); });
-      if (!catalog.payments) { b.disabled = true; b.textContent = 'Payments open soon'; }
+      if (!catalog.payments) { b.disabled = true; b.textContent = catalog.bazaar ? 'Buy in the Android app' : 'Payments open soon'; }
     } else b = button('Download', 'primary', function () { download(item); });
     b.classList.add('shop-go');
     c.appendChild(b);
@@ -185,6 +190,7 @@
       msg('');
       app.Store.setKV('catalog', c).catch(function () { /* not fatal */ });
       render();
+      loadPrices();
     }, function (e) {
       return app.Store.getKV('catalog').catch(function () { return null; }).then(function (c) {
         catalog = catalog || c;
@@ -192,6 +198,13 @@
         render();
       });
     });
+  }
+
+  function loadPrices() {
+    if (!root.Bazaar.available() || !catalog.bazaar) return;
+    var skus = catalog.items.filter(function (i) { return i.price && !i.owned; }).map(function (i) { return root.Bazaar.product.item(i.id); });
+    if (!skus.length) return;
+    root.Bazaar.prices(skus).then(function (p) { bazaarPrices = p; render(); }, function (e) { bazaarPrices = {}; msg(e.message); render(); });
   }
 
   function open() {
@@ -207,6 +220,10 @@
 
   function buy(item) {
     msg('');
+    if (root.Bazaar.available()) {
+      root.Bazaar.buy(app.sync, root.Bazaar.product.item(item.id)).then(function (r) { if (r) return load(); }, function (e) { msg(e.message); });
+      return;
+    }
     app.sync.request('buy', { item: item.id }).then(function (r) {
       waitingPayment = true;
       app.openExternal(r.url);
@@ -216,7 +233,7 @@
   }
 
   function checkPayment() {
-    return load().then(function () {
+    return root.Bazaar.restore(app.sync).catch(function (e) { msg(e.message); }).then(load).then(function () {
       if (catalog && !catalog.items.some(function (i) { return i.price && i.owned && !localId(i); })) msg('No payment found yet. If you just paid, wait a few seconds and try again.');
       else waitingPayment = false;
       render();

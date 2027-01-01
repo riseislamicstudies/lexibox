@@ -1,4 +1,5 @@
-/* Run once after `tauri android init`: adds LexiBox to the Android text-selection menu.
+/* Run once after `tauri android init`: adds LexiBox to the Android text-selection menu
+   and the Cafe Bazaar purchase library.
    Safe to run twice. Usage: node scripts/patch-android.js */
 'use strict';
 const fs = require('fs');
@@ -30,5 +31,23 @@ if (!m.includes('.ProcessTextActivity')) {
 }
 const pkg = path.join(main, 'java', 'app', 'lexibox', 'desktop');
 if (!fs.existsSync(pkg)) { console.error('Package folder not found: ' + pkg); process.exit(1); }
-for (const f of ['MainActivity.kt', 'ProcessTextActivity.kt']) fs.copyFileSync(path.join(root, 'android-overrides', f), path.join(pkg, f));
+// Cafe Bazaar purchases (Poolakey, served by JitPack).
+const android = path.join(root, 'gen', 'android');
+function edit(file, marker, find, add) {
+  let s = fs.readFileSync(file, 'utf8');
+  if (s.includes(marker)) return;
+  if (!find.test(s)) { console.error('Unexpected ' + file); process.exit(1); }
+  s = s.replace(find, add);
+  fs.writeFileSync(file, s);
+}
+edit(path.join(android, 'build.gradle.kts'), 'jitpack.io', /mavenCentral\(\)/g,
+  'mavenCentral()\n        maven { url = uri("https://jitpack.io") }');
+const settings = ['settings.gradle', 'settings.gradle.kts'].map(f => path.join(android, f))
+  .find(f => fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('dependencyResolutionManagement'));
+if (settings) edit(settings, 'jitpack.io', /mavenCentral\(\)/g, 'mavenCentral()\n        maven { url = uri("https://jitpack.io") }');
+const appGradle = path.join(android, 'app', 'build.gradle.kts');
+edit(appGradle, 'Poolakey', /^dependencies \{/m, 'dependencies {\n    implementation("com.github.cafebazaar.Poolakey:poolakey:2.2.0")');
+fs.writeFileSync(path.join(android, 'app', 'lexibox-proguard.pro'),
+  '-keep class ir.cafebazaar.poolakey.** { *; }\n-keep class com.android.vending.billing.** { *; }\n');
+for (const f of ['MainActivity.kt', 'ProcessTextActivity.kt', 'BazaarBilling.kt']) fs.copyFileSync(path.join(root, 'android-overrides', f), path.join(pkg, f));
 console.log('Android project patched');

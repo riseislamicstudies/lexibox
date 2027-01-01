@@ -8,7 +8,12 @@ The apps are the same web app wrapped by Tauri 2. Nothing in `js/` changes betwe
 3. Wait about 15 minutes. Open the finished run and download from **Artifacts**:
    - `lexibox-windows`: an `.msi` and an `.exe` installer. Double-click one to install.
    - `lexibox-android`: an `.apk`. Copy it to the phone, open it, allow "install unknown apps".
-   The Android file is a release build for 64-bit ARM phones (most phones since ~2017), signed with a *test* key stored in `.github/lexibox-test.jks`. The key is public, so do not publish this file to a store with it; for Play / Bazaar / Myket we create a private key and keep it in GitHub secrets (phase 7). Updating over an older test build works because the key stays the same.
+   The Android file is a release build for 64-bit ARM phones (most phones since ~2017) and is published **unsigned**. Sign it with the private release key, which is kept by the owner and is never committed:
+   `apksigner sign --ks lexibox-release.keystore --ks-key-alias lexibox --out LexiBox-android.apk LexiBox-android-unsigned.apk`
+   Every update on Cafe Bazaar must be signed with this same key; keep a backup of it. Raise `version` in `src-tauri/tauri.conf.json` for each store update.
+
+## Cafe Bazaar purchases
+The Android app sells only through Cafe Bazaar (`BazaarBilling.kt`, Poolakey). The server checks each purchase (`lx_bazaar`) with the token entered in the admin panel (Settings). Create these products in the Bazaar panel: `lexibox_pro_month`, `lexibox_pro_quarter`, `lexibox_pro_year`, `lexibox_item_<number>` for each paid store item.
 
 ## On your own Windows computer
 Install once: Node.js 22, Rust (https://rustup.rs), and "Microsoft C++ Build Tools" (choose "Desktop development with C++").

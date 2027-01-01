@@ -51,7 +51,9 @@
     'Choose your plan': 'انتخاب اشتراک', 'Syncing between devices is part of Pro. Everything else keeps working for free.': 'همگام‌سازی بین دستگاه‌ها در Pro است. بقیه‌ی امکانات رایگان می‌ماند.',
     'Monthly': 'ماهانه', 'Yearly': 'سالانه', 'Dictionary, reader and notebook': 'دیکشنری، کتاب‌خوان و دفترچه', 'Leitner boxes and FSRS reviews': 'مرور لایتنر و FSRS', 'Backup to a file (JSON, Anki)': 'پشتیبان فایل (JSON، Anki)',
     'Current plan': 'پلن فعلی', 'Free plan': 'پلن رایگان', 'Toman / month': 'تومان / ماه', 'Toman / year': 'تومان / سال', 'Everything in Free': 'همه‌ی امکانات رایگان', 'Sync on all your devices': 'همگام‌سازی همه‌ی دستگاه‌ها',
-    'Web version with the same account': 'نسخه‌ی وب با همان حساب', 'Automatic server backup': 'پشتیبان خودکار روی سرور', 'Pay with Zarinpal': 'پرداخت با زرین‌پال', 'Renew with Zarinpal': 'تمدید با زرین‌پال', 'Coming soon': 'به‌زودی',
+    'Web version with the same account': 'نسخه‌ی وب با همان حساب', 'Automatic server backup': 'پشتیبان خودکار روی سرور', 'Pay with Zarinpal': 'پرداخت با زرین‌پال', 'Buy with Cafe Bazaar': 'خرید با کافه‌بازار', 'Renew with Cafe Bazaar': 'تمدید با کافه‌بازار', 'Not available yet': 'هنوز فعال نیست', 'Buy in the Android app': 'خرید از برنامه‌ی اندروید',
+    '/ month': '/ ماه', '/ year': '/ سال', '/ 3 months': '/ سه ماه', 'Cafe Bazaar is not available here.': 'کافه‌بازار اینجا در دسترس نیست.', 'Install Cafe Bazaar to buy.': 'برای خرید، برنامه‌ی کافه‌بازار را نصب کنید.', 'Update Cafe Bazaar to buy.': 'برای خرید، کافه‌بازار را به‌روز کنید.',
+    'Cafe Bazaar could not finish this. Open Bazaar, sign in there and try again.': 'کافه‌بازار نتوانست کار را تمام کند. بازار را باز کنید، وارد حساب شوید و دوباره امتحان کنید.', 'Renew with Zarinpal': 'تمدید با زرین‌پال', 'Coming soon': 'به‌زودی',
     'Payments open soon': 'پرداخت به‌زودی', 'Loading…': 'در حال دریافت…', 'Everything in Pro': 'همه‌ی امکانات Pro', 'AI': 'هوش مصنوعی', 'AI word explanations in context': 'توضیح لغت در جمله با هوش مصنوعی', 'Example sentences and translations': 'جمله‌ی نمونه و ترجمه',
     'Close': 'بستن', 'I have paid - check again': 'پرداخت کردم؛ دوباره بررسی کن',
     'Your account': 'حساب شما', 'Create account': 'ساخت حساب', 'Email': 'ایمیل', 'Password': 'رمز عبور', 'Show password': 'نمایش رمز', 'Show': 'نمایش', 'Hide': 'پنهان', 'At least 8 characters.': 'حداقل ۸ نویسه.',
@@ -183,7 +185,8 @@
     [/^(\d+)% off$/, function (m) { return m[1] + '٪ تخفیف'; }],
     [/^(.*) - this happens only once\.$/, function (m) { return (tr(m[1]) || m[1]) + ' (فقط یک بار)'; }],
     [/^([\d,]+) Toman$/, function (m) { return m[1] + ' تومان'; }],
-    [/^Buy · ([\d,]+) Toman$/, function (m) { return 'خرید · ' + m[1] + ' تومان'; }]
+    [/^Buy · ([\d,]+) Toman$/, function (m) { return 'خرید · ' + m[1] + ' تومان'; }],
+    [/^Buy · (.+)$/, function (m) { return 'خرید · ' + m[1]; }]
   ];
 
   // The user's own content and the book / dictionary text are never touched.

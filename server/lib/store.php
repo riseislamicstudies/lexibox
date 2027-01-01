@@ -53,7 +53,7 @@ function lx_catalog(PDO $pdo, array $cfg, ?array $user): array {
         $out[] = ['id' => (int)$i['id'], 'type' => $i['type'], 'title' => $i['title'], 'description' => $i['description'], 'level' => $i['level'],
             'price' => (int)$i['price'], 'owned' => isset($owned[(int)$i['id']]), 'files' => $files];
     }
-    return ['items' => $out, 'payments' => !empty($cfg['zarinpal_merchant_id'])];
+    return ['items' => $out, 'payments' => !empty($cfg['zarinpal_merchant_id']), 'bazaar' => !empty($cfg['bazaar_token'])];
 }
 
 /** The file a signed-in user may download now, as [path, name]; otherwise ApiError. */

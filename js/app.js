@@ -1156,6 +1156,7 @@
   /* ---------------------------------------------------------------- plans and payment */
 
   var planInfo = null, planPeriod = 'month';
+  var bazaarPrices = null;      // Android: product id -> price as Cafe Bazaar shows it
 
   function openExternal(url) {
     var N = window.LexiBoxNative, T = window.__TAURI__;
@@ -1192,10 +1193,43 @@
     $('pd-save').textContent = pro && pro.month && pro.year && pro.year < pro.month * 12 ? 'save ' + Math.round(100 - pro.year * 100 / (pro.month * 12)) + '%' : '';
     $('pd-pay').disabled = !(planInfo && planInfo.payments && price);
     $('pd-pay').textContent = !planInfo ? 'Loading…' : !planInfo.payments ? 'Payments open soon' : has ? 'Renew with Zarinpal' : 'Pay with Zarinpal';
+    if (Bazaar.available()) renderBazaarPlans(!!price, !!maxPrice, has);
+    else if (planInfo && !planInfo.payments && planInfo.bazaar) {
+      $('pd-pay').textContent = 'Buy in the Android app';
+      if (maxPrice) $('max-pay').textContent = 'Buy in the Android app';
+    }
     $('pd-free-btn').textContent = has ? 'Free plan' : 'Current plan';
     $('plan-free').classList.toggle('best', !has);
     $('pd-lead').hidden = !(sync && sync.status === 'upgrade');
   }
+  // Inside the Android app everything is sold by Cafe Bazaar, at the price set in its panel.
+  function renderBazaarPlans(pro, max, has) {
+    var on = planInfo && planInfo.bazaar && bazaarPrices;
+    var proPrice = on && bazaarPrices[Bazaar.product.plan('pro', planPeriod)];
+    var maxPrice = on && max && bazaarPrices[Bazaar.product.plan('max', planPeriod)];
+    $('pd-off').hidden = $('max-off').hidden = true;
+    $('pd-price').textContent = proPrice || '-';
+    $('pd-per').textContent = planPeriod === 'quarter' ? '/ 3 months' : planPeriod === 'year' ? '/ year' : '/ month';
+    $('pd-save').textContent = '';
+    $('pd-pay').disabled = !(pro && proPrice);
+    $('pd-pay').textContent = !planInfo ? 'Loading…' : !planInfo.bazaar ? 'Payments open soon' : !bazaarPrices ? 'Loading…' : !proPrice ? 'Not available yet' : has ? 'Renew with Cafe Bazaar' : 'Buy with Cafe Bazaar';
+    $('max-pay').disabled = !maxPrice;
+    if (max) $('max-pay').textContent = maxPrice || 'Not available yet';
+  }
+  async function loadBazaarPrices() {
+    if (!Bazaar.available() || !planInfo || !planInfo.bazaar) return;
+    var skus = [];
+    ['pro', 'max'].forEach(function (plan) {
+      Object.keys((planInfo.prices && planInfo.prices[plan]) || {}).forEach(function (p) { skus.push(Bazaar.product.plan(plan, p)); });
+    });
+    try { bazaarPrices = await Bazaar.prices(skus); } catch (e) { bazaarPrices = {}; planMsg(e.message); }
+    renderPlans();
+  }
+  // Something was paid for but the app never heard the end of it (closed, no network): give it now.
+  function restorePurchases() {
+    return Bazaar.restore(sync).then(function (n) { if (n) return sync.refreshPlan().then(renderAccount); }).catch(function () { /* tried again later */ });
+  }
+
   function planMsg(text) { $('pd-msg').textContent = text || ''; $('pd-msg').hidden = !text; }
 
   async function openPlanDialog() {
@@ -1204,9 +1238,11 @@
     if (!$('plan-dialog').open) $('plan-dialog').showModal();
     try { planInfo = await sync.plans(); } catch (e) { planInfo = null; planMsg('Could not load the prices. Check your connection.'); }
     renderPlans();
+    await loadBazaarPrices();
   }
   async function checkPlan(quiet) {
     try {
+      if (!quiet && Bazaar.available()) await Bazaar.restore(sync);
       var r = await sync.refreshPlan();
       renderAccount();
       if (r.plan !== 'free') { $('plan-dialog').close(); toast('Your ' + r.plan.toUpperCase() + ' plan is active. Thank you!'); }
@@ -1217,7 +1253,13 @@
     if(sync.account()?.plan && sync.account().plan!=='free' && sync.account().plan!==plan && !confirm(I18N.lang==='fa'?'طرح جدید جایگزین طرح فعلی می‌شود و روزهای باقی‌مانده منتقل نمی‌شود. ادامه می‌دهید؟':'A different plan replaces the current term without carrying over days. Continue?'))return;
     planMsg('');
     $('max-pay').disabled=$('pd-pay').disabled = true;
-    try { openExternal(await sync.checkout(plan, planPeriod)); planMsg('The payment page opened in your browser. When you are done, come back here.'); $('pd-msg').className = 'hint'; }
+    try {
+      if (Bazaar.available()) {
+        if (await Bazaar.buy(sync, Bazaar.product.plan(plan, planPeriod))) await checkPlan(false);
+      } else {
+        openExternal(await sync.checkout(plan, planPeriod)); planMsg('The payment page opened in your browser. When you are done, come back here.'); $('pd-msg').className = 'hint';
+      }
+    }
     catch (e) { $('pd-msg').className = 'form-err'; planMsg(e.message); }
     renderPlans();
   }
@@ -1300,7 +1342,7 @@
     var kick = function () {
       if (!sync.account() || navigator.onLine === false) return;
       // the plan may have changed (bought, expired): ask first, then sync
-      sync.refreshPlan().catch(function () { /* offline or old server */ }).then(function () { if (sync.account() && sync.status !== 'upgrade') return sync.syncNow(); }).catch(function () { /* shown in the status */ });
+      sync.refreshPlan().then(restorePurchases).catch(function () { /* offline or old server */ }).then(function () { if (sync.account() && sync.status !== 'upgrade') return sync.syncNow(); }).catch(function () { /* shown in the status */ });
     };
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') kick(); });
     window.addEventListener('online', kick);

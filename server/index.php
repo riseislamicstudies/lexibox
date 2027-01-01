@@ -49,6 +49,7 @@ try {
         case 'me':       $u = lx_auth($pdo, $authHeader); reply(200, lx_account($pdo, $u));
         case 'plans':    reply(200, lx_plans($cfg));
         case 'checkout': $u = lx_auth($pdo, $authHeader); reply(200, lx_checkout($pdo, $cfg, $u, $in));
+        case 'bazaar':   $u = lx_auth($pdo, $authHeader); reply(200, lx_bazaar($pdo, $cfg, $u, $in));
         case 'pay-return':
             header('Content-Type: text/html; charset=utf-8');
             http_response_code(200);

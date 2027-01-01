@@ -69,6 +69,7 @@ function lx_plans(array $cfg): array {
     return [
         'currency' => 'تومان',
         'payments' => !empty($cfg['zarinpal_merchant_id']),
+        'bazaar' => !empty($cfg['bazaar_token']),
         'prices' => $prices,
         'discounts' => $discounts ?: new stdClass(),
         'ai' => lx_ai_ready($cfg) && max(array_map('intval', array_values($cfg['ai']['monthly'] ?? [0])) ?: [0]) > 0,
@@ -202,6 +203,96 @@ function lx_pay_page(array $cfg, array $r): string {
         . '<h2>' . ($ok ? 'پرداخت موفق بود' : 'پرداخت انجام نشد') . '</h2>'
         . '<p>' . ($ok ? 'خرید شما ثبت شد. به برنامه‌ی LexiBox برگردید؛ چند ثانیه بعد خودکار به‌روز می‌شود.' : 'اگر مبلغی کسر شده باشد، تا ۷۲ ساعت به حساب شما برمی‌گردد.') . '</p>'
         . $ref . $app . '</body></html>';
+}
+
+/* ------------------------------------------------------------------ Cafe Bazaar purchases */
+
+/** GET from Bazaar with the API token; tests replace this with $GLOBALS['LEXIBOX_HTTP_GET']. Returns [status, json]. */
+function lx_get_json(string $url, array $headers): array {
+    if (isset($GLOBALS['LEXIBOX_HTTP_GET'])) return ($GLOBALS['LEXIBOX_HTTP_GET'])($url, $headers);
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 25, CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_HTTPHEADER => $headers, CURLOPT_FOLLOWLOCATION => false]);
+    $out = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    if ($out === false) throw new ApiError(502, 'Cafe Bazaar did not answer: ' . $err);
+    $j = json_decode((string)$out, true);
+    return [$status, is_array($j) ? $j : []];
+}
+
+/**
+ * The product ids to create in the Bazaar panel:
+ * lexibox_pro_month, lexibox_pro_quarter, lexibox_pro_year (and lexibox_max_...), lexibox_item_<number>.
+ */
+function lx_bazaar_product(string $sku): ?array {
+    if (preg_match('/^lexibox_(pro|max)_(month|quarter|year)$/', $sku, $m)) return ['plan' => $m[1], 'period' => $m[2], 'item' => null];
+    if (preg_match('/^lexibox_item_([1-9]\d{0,8})$/', $sku, $m)) return ['plan' => 'item', 'period' => 'once', 'item' => (int)$m[1]];
+    return null;
+}
+
+/**
+ * The app reports a Bazaar purchase. Bazaar is asked whether it is real, and it is given to one account, once.
+ * The app uses the purchase up ("consumes" it) only after this answered ok, so nothing is lost on a bad connection.
+ */
+function lx_bazaar(PDO $pdo, array $cfg, array $user, array $in): array {
+    $sku = (string)($in['sku'] ?? '');
+    $token = (string)($in['token'] ?? '');
+    $prod = lx_bazaar_product($sku);
+    if (!$prod || !preg_match('/^[A-Za-z0-9._\-]{6,300}$/', $token)) throw new ApiError(400, 'This purchase is not valid.');
+    if (empty($cfg['bazaar_token'])) throw new ApiError(503, 'Payments are not set up yet.');
+
+    $key = hash('sha256', 'bazaar:' . $token);
+    $seen = $pdo->prepare('SELECT user_id FROM payments WHERE authority = ?');
+    $seen->execute([$key]);
+    $owner = $seen->fetchColumn();
+    if ($owner !== false) {
+        if ((int)$owner !== (int)$user['id']) throw new ApiError(409, 'This purchase belongs to another account.');
+        return ['ok' => true] + lx_account($pdo, $user);
+    }
+
+    $package = (string)($cfg['bazaar_package'] ?? 'app.lexibox.desktop');
+    [$status, $res] = lx_get_json('https://pardakht.cafebazaar.ir/devapi/v2/api/validate/' . rawurlencode($package)
+        . '/inapp/' . rawurlencode($sku) . '/purchases/' . rawurlencode($token) . '/',
+        ['CAFEBAZAAR-PISHKHAN-API-SECRET: ' . $cfg['bazaar_token'], 'Accept: application/json']);
+    if ($status === 401 || $status === 403) {
+        error_log('LexiBox: Cafe Bazaar refused the API token (HTTP ' . $status . ')');
+        throw new ApiError(502, 'The store could not be asked about this purchase. It is saved and will be checked again.');
+    }
+    if ($status !== 200) {
+        if ($status === 404) throw new ApiError(400, 'Cafe Bazaar does not know this purchase.');
+        throw new ApiError(502, 'Cafe Bazaar did not answer. The purchase will be checked again.');
+    }
+    if (!array_key_exists('purchaseState', $res) || (int)$res['purchaseState'] !== 0) throw new ApiError(402, 'This purchase was refunded or not completed.');
+
+    $item = null;
+    if ($prod['plan'] === 'item') {
+        $item = lx_item($pdo, $prod['item']);
+        if (!$item) throw new ApiError(404, 'This item was not found.');
+        $amount = (int)$item['price'];
+    } else {
+        // A different plan would replace the running one: keep the purchase until Max has run out.
+        if ($prod['plan'] === 'pro' && lx_plan($pdo, (int)$user['id'])['plan'] === 'max') throw new ApiError(409, 'Wait for Max to expire before switching to Pro.');
+        $amount = (int)($cfg['prices'][$prod['plan']][$prod['period']] ?? 0);
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('INSERT INTO payments (user_id, plan, period, amount, authority, status, ref_id, created_at, paid_at) VALUES (?,?,?,?,?,?,?,?,?)')
+            ->execute([$user['id'], $prod['plan'], $prod['period'], $amount, $key, 'paid', 'bazaar', lx_now(), lx_now()]);
+    } catch (PDOException $e) {        // the same purchase arrived twice at once: the other request gives it
+        $pdo->rollBack();
+        return ['ok' => true] + lx_account($pdo, $user);
+    }
+    if ($item) {
+        $pdo->prepare('UPDATE payments SET item_id = ? WHERE authority = ?')->execute([(int)$item['id'], $key]);
+        lx_give_item($pdo, (int)$user['id'], (int)$item['id'], 'buy');
+    } else {
+        lx_set_plan($pdo, (int)$user['id'], $prod['plan'], $prod['period'] === 'year' ? 365 : ($prod['period'] === 'quarter' ? 90 : 30));
+    }
+    $pdo->commit();
+    return ['ok' => true] + lx_account($pdo, $user);
 }
 
 /** Owner tool: POST index.php?r=grant {key, email, plan: pro|max|free, days}. */

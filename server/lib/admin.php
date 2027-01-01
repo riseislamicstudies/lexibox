@@ -185,7 +185,11 @@ function lx_admin_action(PDO $pdo, array $cfg, string $action, array $in): strin
             }
             lx_save_setting($pdo, 'prices', $prices);
             lx_save_setting($pdo, 'sale', $sale);
+            $bazaar = trim((string)($in['bazaar_token'] ?? ''));
+            if ($bazaar !== '' && !preg_match('/^[A-Za-z0-9._~+\/=\-]{8,600}$/', $bazaar)) throw new ApiError(400, 'توکن بازار درست نیست؛ آن را کامل و بدون فاصله کپی کنید.');
             lx_save_setting($pdo, 'zarinpal_merchant_id', $merchant);
+            if (!empty($in['bazaar_off'])) lx_save_setting($pdo, 'bazaar_token', '');
+            elseif ($bazaar !== '') lx_save_setting($pdo, 'bazaar_token', $bazaar);   // empty keeps the saved one
             lx_save_setting($pdo, 'app_url', $url);
             lx_save_setting($pdo, 'allow_registration', !empty($in['allow_registration']));
             lx_save_setting($pdo, 'require_plan_for_sync', !empty($in['require_plan']));

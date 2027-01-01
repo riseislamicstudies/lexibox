@@ -16,7 +16,30 @@ class MainActivity : TauriActivity() {
   private var web: WebView? = null
   @Volatile private var pendingText: String? = null
 
+  private val bazaar by lazy {
+    BazaarBilling(this) { json ->
+      web?.post { web?.evaluateJavascript("window.__lexiboxBazaar && window.__lexiboxBazaar(" + JSONObject.quote(json) + ")", null) }
+    }
+  }
+  private var bazaarUsed = false
+
   inner class Bridge {
+    // Cafe Bazaar purchases; the answer comes later through window.__lexiboxBazaar(json).
+    @JavascriptInterface
+    fun bazaarBuy(id: String, sku: String) { bazaarUsed = true; bazaar.buy(id, sku) }
+
+    @JavascriptInterface
+    fun bazaarPurchases(id: String) { bazaarUsed = true; bazaar.purchases(id) }
+
+    @JavascriptInterface
+    fun bazaarConsume(id: String, token: String) { bazaarUsed = true; bazaar.consume(id, token) }
+
+    @JavascriptInterface
+    fun bazaarPrices(id: String, skus: String) {
+      bazaarUsed = true
+      bazaar.prices(id, skus.split(",").filter { it.isNotEmpty() })
+    }
+
     // Called by the web app; returns the selected text once, or "".
     @JavascriptInterface
     fun takePending(): String {
@@ -145,6 +168,11 @@ class MainActivity : TauriActivity() {
     if (readIntent(intent)) {
       web?.post { web?.evaluateJavascript("window.__lexiboxNativeText && window.__lexiboxNativeText()", null) }
     }
+  }
+
+  override fun onDestroy() {
+    if (bazaarUsed) bazaar.close()
+    super.onDestroy()
   }
 
   private fun reportSaved(status: String) {

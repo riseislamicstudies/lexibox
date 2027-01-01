@@ -310,6 +310,7 @@ if ($p === 'updates') {
         $files = '';
         foreach ($i['files'] as $f) $files .= '<div class="row"><span class="ltr">' . h($f) . '</span>' . (isset($lib[$f]) ? '<span class="muted">' . size($lib[$f]) . '</span>' : '<span class="tag bad">فایل نیست</span>') . '</div>';
         $body = '<h1>' . h($i['title']) . '</h1><form method="post" class="box">' . $csrf . '<input type="hidden" name="action" value="item"><input type="hidden" name="item" value="' . $id . '">' . $fields($i) . '<button>ذخیره</button></form>'
+            . ((int)$i['price'] > 0 ? '<p class="box muted">شناسه‌ی این محصول در پیشخان بازار: <b dir="ltr">lexibox_item_' . (int)$id . '</b></p>' : '')
             . '<div class="box"><h2>فایل‌ها</h2>' . $files . '</div>' . button($csrf, 'item-delete', 'حذف از فروشگاه', ['item' => $id], 'danger')
             . '<p class="muted">برای پنهان‌کردن موقت، فقط تیک «نمایش» را بردارید. حذف، مالکیت خریداران را هم پاک می‌کند.</p>';
         $title = 'ویرایش';
@@ -371,6 +372,11 @@ if ($p === 'updates') {
         . $discount('max_month', 'Max ماهانه') . $discount('max_quarter', 'Max سه‌ماهه') . $discount('max_year', 'Max سالانه')
         . '<p class="muted">فقط یکی از دو خانه را پر کنید؛ دیگری خودکار حساب می‌شود. برای برداشتن تخفیف، خانه‌ها را خالی کنید.</p>'
         . '<label>مرچنت کد زرین‌پال (خالی = پرداخت خاموش)<input name="merchant" dir="ltr" autocomplete="off" value="' . h($cfg['zarinpal_merchant_id'] ?? '') . '"></label>'
+        . '<h2>پرداخت درون‌برنامه‌ای بازار</h2>'
+        . '<p class="muted">' . (!empty($cfg['bazaar_token']) ? 'توکن ثبت شده و پرداخت بازار روشن است. برای تغییر، توکن تازه را بنویسید.' : 'هنوز توکنی ثبت نشده؛ پرداخت بازار خاموش است.') . '</p>'
+        . '<label>توکن «API پیشخان بازار»<input type="password" name="bazaar_token" dir="ltr" autocomplete="new-password"></label>'
+        . (!empty($cfg['bazaar_token']) ? $check('bazaar_off', false, 'حذف توکن و خاموش‌کردن پرداخت بازار') : '')
+        . '<p class="muted">شناسه‌ی محصولاتی که باید در پیشخان بازار بسازید:<br><span dir="ltr">lexibox_pro_month · lexibox_pro_quarter · lexibox_pro_year</span></p>'
         . '<label>آدرس نسخه‌ی وب (لینک برگشت بعد از پرداخت)<input name="app_url" dir="ltr" placeholder="https://" value="' . h($cfg['app_url'] ?? '') . '"></label>'
         . '<button>ذخیره</button></form><p class="muted">این تنظیمات بر config.php اولویت دارند.</p>';
     $title = 'تنظیمات';

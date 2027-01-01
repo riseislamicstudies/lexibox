@@ -42,18 +42,18 @@ jobs:
       - run: |
           export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           npx tauri android build --apk --target aarch64
-      - name: Align and sign the APK (test key, see BUILD.md)
+      # The release key is not in the repository: the APK is published unsigned and signed by its owner (BUILD.md).
+      - name: Align the APK
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           UNSIGNED=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release-unsigned.apk' | head -1)
-          "$BT/zipalign" -f -p 4 "$UNSIGNED" aligned.apk
-          "$BT/apksigner" sign --ks .github/lexibox-test.jks --ks-pass pass:lexibox-test --key-pass pass:lexibox-test --out LexiBox-android.apk aligned.apk
-          "$BT/apksigner" verify --verbose LexiBox-android.apk | head -5
-          ls -la LexiBox-android.apk
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" LexiBox-android-unsigned.apk
+          "$BT/aapt2" dump badging LexiBox-android-unsigned.apk | grep -E "^package|PAY_THROUGH_BAZAAR|targetSdk|native-code"
+          "$BT/aapt2" dump badging LexiBox-android-unsigned.apk | grep -q PAY_THROUGH_BAZAAR
       - uses: actions/upload-artifact@v4
         with:
           name: lexibox-android
-          path: LexiBox-android.apk
+          path: LexiBox-android-unsigned.apk
 
   release:
     needs: [windows, android]
@@ -75,8 +75,8 @@ jobs:
           apk=$(find out -name '*.apk' | head -1)
           cp "$msi" files/LexiBox-windows.msi
           cp "$exe" files/LexiBox-windows-setup.exe
-          cp "$apk" files/LexiBox-android.apk
+          cp "$apk" files/LexiBox-android-unsigned.apk
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest files/* --prerelease --target "$GITHUB_SHA" \
             --title "Latest build" \
-            --notes "Built from commit ${GITHUB_SHA::7}. Android file is for 64-bit ARM phones and signed with a test key."
+            --notes "Built from commit ${GITHUB_SHA::7}. The Android file is for 64-bit ARM phones and not signed yet; it cannot be installed as it is (see BUILD.md)."
